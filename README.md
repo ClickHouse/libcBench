@@ -1,0 +1,175 @@
+# libcBench
+
+**[See the results](https://pastila.nl/?cafebabe/24dfdad22b9896ca6b3c62b68ad694d4.html.gz#RDvUOxdcLA+isCTLtzcvSg==)** (the page as of 2026-12-08, hosted on pastila.nl)
+
+How fast, and how correct, are `memcpy`, `memmove`, `memset`, `memcmp`, `bcmp`, `memchr` and
+`strlen` in different C libraries?
+
+libcBench measures them in glibc, musl, llvm-libc, FreeBSD libc, bionic, ARM
+optimized-routines, StringZilla and a few standalone implementations, each built with clang at
+every ISA level, on x86_64 and aarch64 machines. It also tests every implementation against
+the edge cases of the C standard.
+
+The results are an interactive page in the style of
+[ClickBench](https://github.com/ClickHouse/ClickBench): open `index.html`.
+
+## What is compared
+
+| Name | What it is | x86_64 | aarch64 |
+|---|---|---|---|
+| `glibc` | The machine's own glibc, as its ifunc resolver dispatches. The page shows which internal function was picked (`__memmove_avx512_unaligned_erms`, ...). | yes, also restricted to lower ISA levels: `glibc-v3`, `-v2`, `-v1` | yes, as dispatched |
+| `musl-<isa>` | musl 1.2.6 | v1 – v4, native | v8, v8.2, sve, sve2, mops, native |
+| `llvm-<isa>` | llvm-libc | same | same |
+| `freebsd` | The objects of FreeBSD 13.4 `libc.a` | yes | yes |
+| `bionic` | Android's libc: Intel's assembly on x86_64, its own dispatch over ARM optimized-routines on aarch64 | yes | yes |
+| `aor`, `aor-*` | ARM optimized-routines: generic, `-simd`, `-scalar`, `-mte`, `-sve`, `-sve2`, `-mops`, and `-nt` (bionic's non-temporal variant for Oryon) | | yes |
+| `stringzilla-<isa>` | StringZilla | yes | yes |
+| `clickhouse-<isa>` | The `memcpy` ClickHouse used before it switched to llvm-libc's | yes | |
+| `fastmemcpy-<isa>`, `fastmemcpy_avx-<isa>` | skywind3000/FastMemcpy | yes | |
+| `cosmo` | The `memcpy` of Cosmopolitan libc | yes | |
+| `autovec-<isa>` | Plain byte loops, left to clang's vectorizer | yes | yes |
+| `rep` | `rep movsb` and `rep stosb` | yes | |
+| `ref` | Plain byte loops, not vectorized; the oracle of the correctness tests | yes | yes |
+
+An ISA level is a set of `-march` flags: `v1` – `v4` are the x86-64 microarchitecture levels,
+`v8` and `v8.2` are Armv8-A and Armv8.2-A, `sve`, `sve2` and `mops` add those extensions, and
+`native` is the measured machine itself. The page spells the first two groups out as
+`x86_64-v1` and `armv8`. An implementation is skipped on a CPU that cannot run it.
+
+## How it is measured
+
+Every implementation is taken out of its library, its symbols are renamed to
+`<library>_<function>`, and all of them are linked into one binary. An object that still
+refers to an outside symbol is refused, so nothing can silently fall back to the host's glibc.
+Every function is called through a function pointer, so that each library pays the same call
+overhead: no PLT, no inlining.
+
+The benchmark runs pinned to one core and reports nanoseconds per call and, where the kernel
+allows `perf_event_open`, core cycles and instructions per call. There are three kinds of
+tests:
+
+- **Fixed size.** One size per measurement, from 0 bytes to 256 MiB, with aligned and
+  misaligned buffers. `memmove` is measured on disjoint buffers and on buffers that overlap
+  forward and backward; `memset` with a non-zero byte and with zero; `memcmp` and `bcmp` on
+  equal buffers; `memchr` with the match at the end.
+- **Random sizes.** The size of each call is drawn from a distribution, so that the branch
+  predictor cannot learn it: the distributions that Google recorded in its fleet (they are
+  shipped with llvm-libc), and synthetic uniform and log-uniform ones. Calls land at random
+  offsets inside a window of 32 KiB, 1 MiB or 64 MiB, roughly the L1 cache, the L2 cache and
+  main memory.
+- **Threads.** The same work on several pinned threads at once, each with its own buffers.
+  An implementation that wins on one thread often stops mattering once the memory bus is
+  saturated.
+
+Some ISA variants of a library compile to the same machine code: musl's x86_64 `memcpy` is
+written in assembly and ignores `-march`. Such byte-identical variants are detected and not
+measured twice; the page hides them by default.
+
+## Correctness
+
+Every (implementation, function, test) runs in its own process, with the buffers placed
+between inaccessible guard pages, so a crash or an out-of-bounds access is attributed to one
+test and reported with its exact arguments. The checker itself never calls the libc it tests,
+and `check --selftest` runs it against deliberately broken functions to prove that every
+planted bug is caught.
+
+Tests of what ISO C requires:
+
+- all sizes from 0 to 1100 at all 64 × 64 alignments of source and destination, sparse sizes
+  up to 4 MiB and from 32 to 300 MiB, optionally above 4 GiB;
+- no write outside the destination and no read outside the source, including buffers that
+  end or begin at a guard page;
+- `memmove` at every overlap distance;
+- conversion of the `c` argument of `memset` and `memchr` to `unsigned char`;
+- `memcmp` comparing bytes as unsigned and stopping at the first difference;
+- `memchr` behaving as if it read the bytes one by one (C11 7.24.5.1p2), so `n` may exceed
+  the object when the match is inside it;
+- `strlen` on strings with bytes above 127.
+
+The page also records behavior that the standard does not require but real code relies on:
+`memcpy(p, p, n)`, `memcpy` on overlapping buffers, a null pointer with `n == 0`, `memcmp` not
+reading past the first difference, and `memcmp` returning the difference of the bytes.
+
+## Reading the page
+
+Pick the architecture, the CPUs, libraries, ISA levels, one function, sizes and the metric. Each implementation
+gets a bar: the geometric mean, over the selected test points, of its value relative to the
+best selected implementation at that point, so ×1.00 means the fastest everywhere. An
+implementation that lacks a selected point (a machine with four cores when 16 threads are
+selected) is listed as not ranked instead of being penalized. Below the bars are the table of every test
+point and the correctness matrix. The selection is kept in the URL, so a view can be shared
+as a link.
+
+## Add your machine
+
+The libraries are not part of this repository: `fetch.sh` downloads their sources and
+`build-libs.sh` compiles them. It needs Linux with clang, lld, the LLVM binutils, ninja, make
+and a recent cmake (llvm-project asked for 3.31 when this was written).
+
+```sh
+cd benchmark
+./fetch.sh                             # sources of all libraries, into deps/
+CLANG=clang ./build-libs.sh            # the implementations: build/<arch>/lib/*.a
+CLANG=clang ./build.sh                 # the harness: build/<arch>/check and bench
+build/<arch>/check --selftest | tail -n 1
+./run-check.sh                         # correctness
+CPU=7 THREAD_CPUS=4-7 ./run-bench.sh   # performance, pinned, 1–2 hours on an idle machine
+./record.py results/<arch>-<host>      # writes ../results/<arch>-<cpu>.json
+../generate-results.sh                 # rebuilds data.generated.js; open index.html to look
+```
+
+Then open a pull request with the new file in `results/`. The record carries the CPU model,
+the kernel, glibc and clang versions, and no host name.
+
+`fetch.sh` takes musl and StringZilla at fixed versions and the other libraries at their
+current head, so two builds made at different times, or with different versions of clang, are
+not the same machine code. To compare machines on the same code, build the implementations
+once and take them along:
+
+- `./pack.sh` makes an archive with the built implementations, the harness and the scripts.
+  `benchmark/AGENTS.md` is the procedure for the machine that receives it: how to choose the
+  CPUs, what output to expect, and how to send the results back with `publish.py`, which
+  uploads them to pastila.nl and prints a URL. It is written so that a coding agent can
+  follow it on its own. `./publish.py get '<URL>'` imports such results.
+- `./remote.sh run HOST` does the same over ssh: it builds the implementations locally,
+  cross-compiling if needed, ships them and starts the benchmark there.
+
+`ARCH=aarch64` cross-builds from x86_64, and `ARCH=aarch64 ./run-check.sh` then runs the
+correctness tests under qemu-user; performance needs real hardware.
+
+Both programs take options to run a part of the work, for example
+`build/aarch64/bench -i glibc,llvm-v8 -f memcpy -m sweep --sizes 16,256,4K` or
+`build/aarch64/check --quick`. Each prints its options when given one it does not know.
+`QUICK=1 ./run-bench.sh` makes a short, less precise run.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `index.html` | The page. Layout only, no data. |
+| `results/<machine>.json` | The result records, one per machine. The format is described at the top of `benchmark/record.py`. |
+| `data.generated.js` | All records in one file, which the page loads. Made by `generate-results.sh`. |
+| `benchmark/` | The scripts that build and run the benchmark. |
+| `benchmark/src/` | The harness: `check.c`, `bench.c`, and the table of implementations in `impls.c`. |
+| `benchmark/distributions/` | The size distributions for the random-size tests, from llvm-libc. |
+
+## Caveats
+
+- Calling through a function pointer removes the differences that libraries have in real
+  programs: a call into glibc goes through the PLT, while llvm-libc's `memcpy` can be inlined.
+- `memcmp` and `bcmp` are measured on equal buffers, which is their worst case.
+- StringZilla is wrapped from its own API (`sz_copy`, `sz_find_byte`, ...), and it has no
+  `strlen`. `sz_find_byte` may read past the match, which its own contract allows, since it
+  takes the real length of the buffer. Presented as `memchr` it therefore fails the test of
+  the sequential-read rule.
+- glibc on aarch64 cannot be restricted to a lower ISA level from user space, so it is
+  measured only as dispatched.
+
+## License
+
+[CC BY-NC-SA 4.0](LICENSE), the same as ClickBench.
+
+The compared libraries are not part of this repository; `benchmark/fetch.sh` downloads them
+and they keep their own licenses. Two things here come from elsewhere, both under Apache 2.0:
+the size distributions in `benchmark/distributions/` are from llvm-libc (with the LLVM
+exception), and `benchmark/publish.py` contains the `sipHash128` of pastila.
