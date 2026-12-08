@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Pack what another Linux host needs to run the benchmark without a checkout of this
+# repository (the built implementations, harness sources, scripts, AGENTS.md) into
+# dist/libcBench-<arch>.tar.gz. It unpacks to libcBench/benchmark/.
+#   ARCH=aarch64 (default)   uses build/$ARCH/lib, built by ./build-libs.sh
+set -euo pipefail
+cd "$(dirname "$0")"
+ARCH=${ARCH:-aarch64}
+B=build/$ARCH
+for f in "$B/variants.h" "$B/dups.h" "$B/toolchain.txt" "$B/versions.txt"; do
+  [ -f "$f" ] || { echo "missing $f; run: ./fetch.sh && ARCH=$ARCH CLANG=/usr/bin/clang ./build-libs.sh" >&2; exit 1; }
+done
+stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
+d=$stage/libcBench/benchmark
+mkdir -p "$d/$B"
+cp -r AGENTS.md ./*.sh ./*.py src distributions "$d/"
+cp -r "$B/lib" "$B/variants.h" "$B/dups.h" "$B/toolchain.txt" "$B/versions.txt" "$d/$B/"
+cp ../LICENSE ../README.md "$stage/libcBench/"
+mkdir -p dist
+out=dist/libcBench-$ARCH.tar.gz
+tar -czf "$out" -C "$stage" --owner=0 --group=0 --exclude=__pycache__ libcBench
+echo "$out: $(du -h "$out" | cut -f1), $(tar -tzf "$out" | wc -l) files"

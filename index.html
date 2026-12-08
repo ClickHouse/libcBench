@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>libcBench — memory functions across libcs, ISA levels and platforms</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter&display=swap" rel="stylesheet">
+<style>
+:root {
+  --color: black; --title-color: black; --background-color: white;
+  --link-color: #08F; --link-hover-color: #F40; --hashed-link-lightness: 0.5;
+  --selector-text-color: black; --selector-active-text-color: black;
+  --selector-background-color: #EEE; --selector-active-background-color: #FFCB80;
+  --selector-passive-background-color: #EEDDCC; --selector-hover-text-color: black;
+  --selector-hover-background-color: #FDB;
+  --summary-every-other-row-color: #F8F8F8; --highlight-color: #EEE;
+  --bar-color1: oklch(calc(0.9 - 0.6) 0.1 calc(90 - 60));
+  --bar-color2: oklch(calc(0.9 - 0.4) 0.1 calc(90 - 40));
+  --bar-color3: oklch(calc(0.9 - 0.1) 0.1 calc(90 - 20));
+  --bar-color4: oklch(0.9 0.1 90);
+  --tooltip-text-color: white; --tooltip-background-color: black;
+  --nothing-selected-color: #CCC; --shadow-color: grey; --muted: #888;
+}
+[data-theme="dark"] {
+  --color: #CCC; --title-color: white; --background-color: #04293A;
+  --link-color: #8CF; --link-hover-color: #FFF; --hashed-link-lightness: 0.82;
+  --selector-text-color: white; --selector-background-color: #444;
+  --selector-active-text-color: white; --selector-active-background-color: #088;
+  --selector-passive-background-color: #566; --selector-hover-text-color: black;
+  --selector-hover-background-color: white;
+  --summary-every-other-row-color: #042e41; --highlight-color: #064663;
+  --bar-color1: oklch(calc(0.4 + 0.6) 0.1 calc(250 - 180));
+  --bar-color2: oklch(calc(0.4 + 0.4) 0.1 calc(250 - 120));
+  --bar-color3: oklch(calc(0.4 + 0.2) 0.1 calc(250 - 60));
+  --bar-color4: oklch(0.4 0.1 250);
+  --tooltip-text-color: white; --tooltip-background-color: #444;
+  --nothing-selected-color: #666; --shadow-color: black; --muted: #789;
+}
+html, body { color: var(--color); background-color: var(--background-color); width: 100%; height: 100%;
+  margin: 0; overflow: auto; box-sizing: border-box; }
+body { font-family: 'Inter', sans-serif; padding: 1% 3% 0 3%; }
+h1, h2 { color: var(--title-color); }
+table { border-spacing: 1px; }
+.stick-left { position: sticky; left: 0px; }
+.selectors-container { padding: 2rem 0 2rem 0; user-select: none; }
+.selectors-container th { text-align: left; vertical-align: top; white-space: nowrap; padding-top: 0.5rem; padding-right: 1rem; }
+.selector { display: inline-block; margin-left: 0.1rem; padding: 0.2rem 0.5rem; background: var(--selector-background-color);
+  color: var(--selector-text-color); border: 0.2rem solid var(--background-color); border-radius: 0.5rem; cursor: pointer; }
+.selector-active { color: var(--selector-active-text-color); background: var(--selector-active-background-color); }
+.selector-passive { color: var(--selector-active-text-color); background: var(--selector-passive-background-color); }
+a, a:visited { text-decoration: none; color: var(--link-color); cursor: pointer; }
+a:hover { color: var(--link-hover-color); }
+.selector:hover { color: var(--selector-hover-text-color) !important; background: var(--selector-background-color); }
+.selector-active:hover, .selector-passive:hover { background: var(--selector-hover-background-color); }
+/* a value that the other selections rule out, like an x86_64 CPU when only aarch64 is selected */
+.selector-blocked, .selector-blocked:hover { cursor: not-allowed; color: var(--selector-text-color) !important;
+  background: var(--selector-background-color); }
+.selector-blocked.selector-passive, .selector-blocked.selector-passive:hover { color: var(--selector-active-text-color) !important;
+  background: var(--selector-passive-background-color); }
+#summary tr:nth-child(odd) { background: var(--summary-every-other-row-color); }
+.summary-name { white-space: nowrap; text-align: right; padding-right: 1rem; position: relative; }
+.summary-bar-cell { width: 100%; position: relative; }
+.summary-bar { height: 1rem; width: 100%; }
+.summary-number { font-family: monospace; text-align: right; padding-left: 1rem; white-space: nowrap; }
+.summary-extra { position: absolute; right: 0.5rem; top: 0; bottom: 0; display: flex; align-items: center; font-size: 80%;
+  -webkit-text-stroke: 2px var(--background-color); paint-order: stroke fill; pointer-events: none; font-family: monospace; }
+th { padding-bottom: 0.5rem; }
+.summary-row:hover, .summary-row-hilite { background: var(--highlight-color) !important; font-weight: bold; }
+.th-entry-hilite { background: var(--highlight-color); font-weight: bold; }
+.remove-system { visibility: hidden; cursor: pointer; color: var(--link-color); user-select: none; position: absolute; left: -1rem; padding-right: 1.5rem; }
+.summary-row:hover .remove-system { visibility: visible; }
+#details, #checks { padding-bottom: 1rem; }
+#details th, #checks th { vertical-align: bottom; white-space: pre; }
+#details td, #checks td { white-space: pre; font-family: monospace; text-align: right; padding: 0.1rem 0.5rem; }
+#details td.qname, #checks td.qname { text-align: left; font-family: 'Inter', sans-serif; }
+.shadow:hover { box-shadow: 0 0 1rem var(--shadow-color); position: relative; }
+#nothing-selected { display: none; font-size: 32pt; font-weight: bold; color: var(--nothing-selected-color); }
+.note { position: relative; display: inline-block; cursor: help; }
+.tooltip { position: absolute; bottom: calc(100% + 0.5rem); visibility: hidden; background-color: var(--tooltip-background-color);
+  color: var(--tooltip-text-color); box-shadow: 0 0 1rem var(--shadow-color); padding: 0.5rem 0.75rem; border-radius: 0.5rem;
+  z-index: 1; text-align: left; white-space: normal; left: calc(50% - 0.25rem); width: 22rem; margin-left: -11rem;
+  font-weight: normal; font-family: 'Inter', sans-serif; }
+.note:hover .tooltip { visibility: visible; }
+.tooltip::after { content: " "; position: absolute; top: 100%; left: 50%; margin-left: -1rem; border-width: 0.5rem;
+  border-style: solid; border-color: var(--tooltip-background-color) transparent transparent transparent; }
+.themes { float: right; font-size: 200%; cursor: pointer; }
+#toggle-dark, #toggle-light { padding-right: 0.5rem; cursor: pointer; }
+#scale_hint, .hint { font-weight: normal; font-size: 80%; color: var(--muted); }
+.hidden-list { color: var(--muted); font-size: 85%; padding: 0.5rem 0 0 0; }
+:root { --chk-sep: #bbb; }
+[data-theme="dark"] { --chk-sep: #567; }
+#checks .chk-sep { border-left: 3px solid var(--chk-sep); }
+#checks th.chk-group { text-align: left; font-size: 90%; padding: 0.5rem 0.5rem 0.25rem; white-space: nowrap; }
+.chk-legend span { display: inline-block; padding: 0.05rem 0.4rem; margin: 0 0.15rem; border-radius: 0.25rem; font-family: monospace; }
+</style>
+</head>
+<body>
+<div class="header stick-left">
+  <span class="themes"><span id="toggle-dark">🌚</span><span id="toggle-light">🌞</span></span>
+  <h1>libcBench — memory functions across libcs, ISA levels and platforms</h1>
+  memcpy, memmove, memset, memcmp, bcmp, memchr, strlen in glibc, musl, llvm-libc, FreeBSD, bionic,
+  ARM optimized-routines, StringZilla, ClickHouse and others — built with clang at every ISA level,
+  called through function pointers, pinned with taskset.
+  <a href="https://github.com/ClickHouse/libcBench">Methodology, source code, and how to add a machine</a>.
+</div>
+
+<table class="selectors-container stick-left">
+  <tr><th>Architecture: </th><td id="sel-arch"></td></tr>
+  <tr><th>CPU: </th><td id="sel-machine"></td></tr>
+  <tr><th>Library: </th><td id="sel-family"></td></tr>
+  <tr><th>ISA level: </th><td id="sel-isa"></td></tr>
+  <tr><th>Function: </th><td id="sel-bench"></td></tr>
+  <tr><th>Test: </th><td id="sel-mode"></td></tr>
+  <tr><th>Sizes: </th><td id="sel-bucket"></td></tr>
+  <tr><th>Alignment: </th><td id="sel-align"></td></tr>
+  <tr><th>Distribution: </th><td id="sel-kind"></td></tr>
+  <tr><th>Window: </th><td id="sel-window"></td></tr>
+  <tr><th>Threads: </th><td id="sel-threads"></td></tr>
+  <tr><th>Metric: </th><td id="sel-metric"></td></tr>
+  <tr><th>Identical code: </th><td id="sel-dups"></td></tr>
+</table>
+
+<table class="stick-left comparison">
+  <thead><tr>
+    <th class="summary-name">Implementation &amp; Machine</th>
+    <th colspan="2">Relative <span id="metric-name">time</span> (lower is better).<br/><span id="scale_hint"></span></th>
+  </tr></thead>
+  <tbody id="summary"></tbody>
+</table>
+<div id="hidden-impls" class="hidden-list stick-left"></div>
+<div id="nothing-selected" class="stick-left">Nothing selected</div>
+
+<div class="stick-left comparison"><h2>Detailed Comparison</h2>
+  <span class="hint">Cells: absolute value; color = ratio to the best implementation in the row (green = best, red = 10× slower).</span>
+</div>
+<table id="details"><thead><tr id="details_head"></tr></thead><tbody id="details_body"></tbody></table>
+
+<div class="stick-left"><h2>Correctness</h2></div>
+<div class="stick-left chk-legend hint" style="padding: 0.5rem 0">
+  <span id="lg-ok">ok / yes</span><span id="lg-no">no</span><span id="lg-crash">crash</span><span id="lg-fail">FAIL / CRASH</span>
+  &nbsp;— “no” and “crash” are in the beyond-the-standard columns (not ISO C violations: e.g. memcmp reading past the
+  first difference, memcpy not handling overlap); FAIL / CRASH = violates ISO C. Hover a cell for the failing case.
+</div>
+<table id="checks"><thead><tr id="checks_group"></tr><tr id="checks_head"></tr></thead><tbody id="checks_body"></tbody></table>
+
+<script src="data.generated.js"></script>
+<script>
+// data.generated.js defines `data`: the result records, one per machine (results/*.json,
+// concatenated by generate-results.sh). This page is only the layout.
+const BENCHES = ['memcpy', 'memmove', 'memmove-fwd', 'memmove-bwd', 'memset', 'memset0', 'memcmp', 'bcmp', 'memchr', 'strlen'];
+const FUNCS = ['memcpy', 'memmove', 'memset', 'memcmp', 'bcmp', 'memchr', 'strlen'];
+const BUCKETS = ['0–16 B', '17–256 B', '257 B–4 KiB', '4 KiB–1 MiB', '1–256 MiB'];
+const ISA_ORDER = ['dispatch', 'fixed', 'v1', 'v2', 'v3', 'v4', 'v8', 'v8_2', 'sve', 'sve2', 'mops', 'native',
+  'simd', 'scalar', 'mte', 'nt', 'sse2'];
+// how the ISA levels are called in the selector; in implementation names they stay short (musl-v3)
+const ISA_LABELS = { v1: 'x86_64-v1', v2: 'x86_64-v2', v3: 'x86_64-v3', v4: 'x86_64-v4', v8: 'armv8', v8_2: 'armv8.2' };
+const FAMILY_ORDER = ['glibc', 'musl', 'llvm', 'freebsd', 'bionic', 'aor', 'stringzilla', 'clickhouse',
+  'fastmemcpy', 'fastmemcpy_avx', 'cosmo', 'autovec', 'rep', 'ref'];
+
+// "musl-v3" is the library family "musl" at ISA level "v3"
+const famOf = name => name.replace(/-(v\d|v8_2|v8|sve2?|mops|native|simd|scalar|mte|nt|sse2)$/, '');
+function isaOf(name) {
+  const fam = famOf(name);
+  return name != fam ? name.slice(fam.length + 1) : (fam == 'glibc' || fam == 'bionic') ? 'dispatch' : 'fixed';
+}
+function fmtSize(n) {
+  for (const [s, u] of [[30, 'G'], [20, 'M'], [10, 'K']]) if (n >= 2 ** s && n % 2 ** s == 0) return n / 2 ** s + u;
+  return String(n);
+}
+function bucketOf(size) {
+  return BUCKETS[size <= 16 ? 0 : size <= 256 ? 1 : size <= 4096 ? 2 : size <= 2 ** 20 ? 3 : 4];
+}
+
+// Merge the per-machine records into one index space:
+//   D.impls    one entry per (machine, implementation)
+//   D.queries  the test points of all machines, each one once
+//   D.results  [impl, query, ns, cycles, instructions, GB/s]
+//   D.checks   [machine, impl name, function, test, REQ | INFO, status, detail]
+const D = { machines: [], impls: [], queries: [], results: [], checks: [] };
+{
+  const queryIdx = new Map();
+  data.forEach((rec, m) => {
+    D.machines.push({ id: rec.machine, arch: rec.arch, cpu: rec.cpu, label: `${rec.arch}, ${rec.cpu}` });
+    const firstImpl = D.impls.length;
+    for (const i of rec.impls)
+      D.impls.push({ name: i.name, family: famOf(i.name), isa: isaOf(i.name), machine: m, dup: i.dup || {}, variant: i.variant || {} });
+    const queryOf = rec.points.map(p => {
+      const key = [p.bench, p.mode, p.threads, p.align, p.size, p.dist, p.window].join('|');
+      if (!queryIdx.has(key)) {
+        const q = { ...p };
+        if (p.mode == 'sweep') {
+          q.bucket = bucketOf(p.size);
+          q.label = `${p.bench} ${fmtSize(p.size)}${p.align == 'aligned' ? '' : ' misaligned'}`;
+        } else {
+          q.kind = p.dist.includes('Google') ? 'google' : 'synthetic';
+          q.label = `${p.bench} ${p.dist} @${p.window}`;
+        }
+        if (p.threads > 1) q.label += ` ×${p.threads}T`;
+        queryIdx.set(key, D.queries.length);
+        D.queries.push(q);
+      }
+      return queryIdx.get(key);
+    });
+    for (const r of rec.results) D.results.push([firstImpl + r[0], queryOf[r[1]], r[2], r[3], r[4], r[5]]);
+    for (const c of rec.checks) D.checks.push([m, ...c]);
+  });
+
+  // order of the rows in the detailed table
+  const sortKey = q => [BENCHES.indexOf(q.bench) + 1 || 99, q.threads, q.mode == 'sweep' ? 0 : 1, q.align || '', q.size || 0,
+    q.kind || '', q.dist || '', q.window || ''];
+  const keys = D.queries.map(sortKey);
+  const order = D.queries.map((q, k) => k).sort((a, b) => {
+    for (let j = 0; j < keys[a].length; j++) if (keys[a][j] != keys[b][j]) return keys[a][j] < keys[b][j] ? -1 : 1;
+    return 0;
+  });
+  const newIdx = [];
+  order.forEach((old, k) => { newIdx[old] = k; });
+  D.queries = order.map(k => D.queries[k]);
+  for (const r of D.results) r[1] = newIdx[r[1]];
+}
+
+const constant_add = { ns: 0.1, cyc: 0.5, ins: 0.5 };   // like ClickBench's +10 ms: damp noise at ~1 ns
+
+const sel = {};
+const groups = {
+  arch:     { el: 'sel-arch', values: [...new Set(D.machines.map(m => m.arch))].map(a => [a, a]) },
+  machine:  { el: 'sel-machine', values: D.machines.map(m => [m.id, m.cpu]) },
+  family:   { el: 'sel-family', values: [] },
+  isa:      { el: 'sel-isa', values: [] },
+  bench:    { el: 'sel-bench', single: true, values: BENCHES.filter(b => D.queries.some(q => q.bench == b)).map(b => [b, b]) },
+  mode:     { el: 'sel-mode', values: [['sweep', 'Fixed size'], ['dist', 'Random sizes']] },
+  bucket:   { el: 'sel-bucket', values: BUCKETS.map(b => [b, b]) },
+  align:    { el: 'sel-align', values: [['aligned', 'Aligned'], ['misaligned', 'Misaligned']] },
+  kind:     { el: 'sel-kind', values: [['google', 'Google fleet'], ['synthetic', 'Synthetic']] },
+  window:   { el: 'sel-window', values: [] },
+  threads:  { el: 'sel-threads', values: [] },
+};
+{
+  const fams = [...new Set(D.impls.map(i => i.family))];
+  fams.sort((a, b) => (FAMILY_ORDER.indexOf(a) + 1 || 99) - (FAMILY_ORDER.indexOf(b) + 1 || 99));
+  groups.family.values = fams.map(f => [f, f]);
+  const isas = [...new Set(D.impls.map(i => i.isa))];
+  isas.sort((a, b) => (ISA_ORDER.indexOf(a) + 1 || 99) - (ISA_ORDER.indexOf(b) + 1 || 99));
+  groups.isa.values = isas.map(x => [x, ISA_LABELS[x] || x]);
+  const wins = [...new Set(D.queries.filter(q => q.window).map(q => q.window))];
+  const wsz = w => parseFloat(w) * ({ K: 1, M: 1024, G: 1048576 }[w.slice(-1)] || 1);
+  wins.sort((a, b) => wsz(a) - wsz(b));
+  groups.window.values = wins.map(w => [w, w]);
+  const ths = [...new Set(D.queries.map(q => q.threads))].sort((a, b) => a - b);
+  groups.threads.values = ths.map(t => [String(t), String(t)]);
+}
+const metrics = [['ns', 'Time'], ['cyc', 'Cycles'], ['ins', 'Instructions']];
+
+function defaults() {
+  for (const g in groups) { sel[g] = {}; for (const [v] of groups[g].values) sel[g][v] = true; }
+  sel.family['ref'] = false;
+  for (const b in sel.bench) sel.bench[b] = b == 'memcpy';
+  for (const t in sel.threads) sel.threads[t] = t == '1';
+  sel.metric = 'ns';
+  sel.dups = false;
+}
+
+// Selection lives in an "s=" part of the URL hash. Other parts are kept as-is: on
+// pastila.nl the hash starts with the decryption key ("#KEY&s=..."), which must survive.
+function hashParts() { return location.hash.slice(1).split('&').filter(x => x); }
+function saveHash() {
+  const s = {};
+  for (const g in groups) s[g] = Object.keys(sel[g]).filter(k => sel[g][k]);
+  s.metric = sel.metric; s.dups = sel.dups;
+  const keep = hashParts().filter(x => !x.startsWith('s='));
+  keep.push('s=' + encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify(s))))));
+  history.replaceState(null, '', location.pathname + location.search + '#' + keep.join('&'));
+}
+function loadHash() {
+  defaults();
+  const part = hashParts().find(x => x.startsWith('s='));
+  if (!part) return;
+  try {
+    const s = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(part.slice(2))))));
+    for (const g in groups) if (s[g]) for (const k in sel[g]) sel[g][k] = s[g].includes(k);
+    if (s.metric) sel.metric = s.metric;
+    if (s.dups !== undefined) sel.dups = s.dups;
+  } catch (e) {}
+  // a group that takes one value at a time: keep the first one a link selects
+  for (const g in groups) if (groups[g].single) {
+    const first = groups[g].values.map(([v]) => v).find(v => sel[g][v]);
+    for (const k in sel[g]) sel[g][k] = k == (first || 'memcpy');
+  }
+}
+
+// impl/query predicates
+const isDup = i => {
+  const bs = Object.keys(sel.bench).filter(b => sel.bench[b] && D.queries.some(q => q.bench == b));
+  const mine = bs.filter(b => i.has && i.has.has(b));
+  return mine.length > 0 && mine.every(b => i.dup[b]);
+};
+const machineOk = m => sel.arch[m.arch] && sel.machine[m.id];
+const implOk = i => machineOk(D.machines[i.machine]) && sel.family[i.family] && sel.isa[i.isa] && (sel.dups || !isDup(i));
+const queryOk = q => sel.bench[q.bench] && sel.mode[q.mode] && sel.threads[String(q.threads)] &&
+  (q.mode == 'sweep' ? sel.bucket[q.bucket] && sel.align[q.align] : sel.kind[q.kind] && sel.window[q.window]);
+
+const VAL = { ns: 2, cyc: 3, ins: 4 };
+const byImpl = D.impls.map(() => new Map());
+for (const r of D.results) byImpl[r[0]].set(r[1], r);
+D.impls.forEach((i, k) => { i.has = new Set([...byImpl[k].keys()].map(q => D.queries[q].bench)); });
+
+function selector(g, v, label) {
+  const a = document.createElement('a');
+  a.className = 'selector';
+  a.textContent = label;
+  a.dataset.group = g; a.dataset.value = v;
+  a.addEventListener('click', e => {
+    if (a.classList.contains('selector-blocked')) return;
+    if (groups[g].single || e.shiftKey || e.ctrlKey || e.metaKey) { for (const k in sel[g]) sel[g][k] = k == v; }
+    else sel[g][v] = !sel[g][v];
+    render(); saveHash();
+  });
+  return a;
+}
+
+function buildSelectors() {
+  for (const g in groups) {
+    const td = document.getElementById(groups[g].el);
+    if (!groups[g].single) {
+      const all = document.createElement('a');
+      all.className = 'selector'; all.textContent = 'All'; all.dataset.group = g; all.dataset.value = '*';
+      all.addEventListener('click', () => {
+        const on = !Object.values(sel[g]).every(x => x);
+        for (const k in sel[g]) sel[g][k] = on;
+        render(); saveHash();
+      });
+      td.appendChild(all);
+    }
+    for (const [v, label] of groups[g].values) td.appendChild(selector(g, v, label));
+  }
+  const td = document.getElementById('sel-metric');
+  for (const [m, label] of metrics) {
+    const a = document.createElement('a');
+    a.className = 'selector'; a.textContent = label; a.dataset.metric = m;
+    a.addEventListener('click', () => { sel.metric = m; render(); saveHash(); });
+    td.appendChild(a);
+  }
+  const tdd = document.getElementById('sel-dups');
+  for (const [v, label] of [[false, 'Hide'], [true, 'Show']]) {
+    const a = document.createElement('a');
+    a.className = 'selector'; a.textContent = label; a.dataset.dups = String(v);
+    a.addEventListener('click', () => { sel.dups = v; render(); saveHash(); });
+    tdd.appendChild(a);
+  }
+  const dh = document.createElement('span');
+  dh.className = 'hint';
+  dh.textContent = '  ISA variants whose machine code for the selected function is byte-identical to a lower level (e.g. musl’s x86 asm memcpy at every -march)';
+  tdd.appendChild(dh);
+  const hint = document.createElement('span');
+  hint.className = 'hint'; hint.textContent = '  (shift-click a value to select only it)';
+  document.getElementById('sel-arch').appendChild(hint);
+}
+
+function updateSelectors(visibleImpls, visibleQueries) {
+  // passive = selected but filtered out by other selectors (as in ClickBench)
+  const present = { family: new Set(), isa: new Set(), machine: new Set() };
+  for (const i of D.impls) if (machineOk(D.machines[i.machine])) { present.family.add(i.family); present.isa.add(i.isa); }
+  for (const m of D.machines) if (sel.arch[m.arch]) present.machine.add(m.id);
+  const hasBench = new Set(D.queries.map(q => q.bench));
+  document.querySelectorAll('.selector').forEach(a => {
+    if (a.dataset.metric) { a.className = 'selector' + (a.dataset.metric == sel.metric ? ' selector-active' : ''); return; }
+    if (a.dataset.dups) { a.className = 'selector' + (a.dataset.dups == String(sel.dups) ? ' selector-active' : ''); return; }
+    const g = a.dataset.group, v = a.dataset.value;
+    if (v == '*') { a.className = 'selector' + (Object.values(sel[g]).every(x => x) ? ' selector-active' : ''); return; }
+    let cls = 'selector';
+    const blocked = present[g] && !present[g].has(v);
+    if (sel[g][v]) cls += blocked ? ' selector-passive' : ' selector-active';
+    if (blocked) cls += ' selector-blocked';
+    a.className = cls;
+  });
+}
+
+function fmtValue(v, m) {
+  if (v == null) return '';
+  if (m == 'ns') {
+    if (v < 10) return v.toFixed(2) + ' ns';
+    if (v < 1000) return v.toFixed(1) + ' ns';
+    if (v < 1e6) return (v / 1e3).toFixed(2) + ' µs';
+    return (v / 1e6).toFixed(2) + ' ms';
+  }
+  if (v < 100) return v.toFixed(1);
+  if (v < 1e5) return Math.round(v).toString();
+  return (v / 1e6).toFixed(2) + 'M';
+}
+
+function nameToHue(str) {
+  let x = 0;
+  for (let i = 0; i < str.length; i++) { x += str.charCodeAt(i); x *= 0xff51afd7; x ^= x >> 17; }
+  return 60 + Math.abs(x % 240);
+}
+
+function colorize(elem, ratio) {
+  let [r, g, b] = [0, 0, 0];
+  if (ratio !== null) {
+    if (ratio < 1) { r = 232; g = 255; b = 232; }
+    else if (ratio <= 1) { g = 255; }
+    else if (ratio <= 2) { g = 255; r = (ratio - 1) * 255; }
+    else if (ratio <= 10) { g = (10 - ratio) / 8 * 255; r = 255; }
+    else { r = (1 - ((ratio - 10) / ((ratio - 10) + 1000))) * 255; }
+  }
+  if (document.documentElement.getAttribute('data-theme') == 'dark') { r /= 1.5; g /= 1.5; b /= 1.5; }
+  elem.style.backgroundColor = `rgb(${r}, ${g}, ${b})`;
+  elem.style.color = (ratio === null || ratio > 10) ? 'white' : 'black';
+  if (ratio == 1) elem.style.fontWeight = 'bold';
+}
+
+function note(text) {
+  const n = document.createElement('span');
+  n.className = 'note'; n.textContent = '†';
+  const t = document.createElement('span');
+  t.className = 'tooltip'; t.textContent = text;
+  n.appendChild(t);
+  return n;
+}
+
+function implLabel(i) {
+  const m = D.machines[i.machine];
+  return `${i.name} (${m.label})`;
+}
+
+function implNote(i) {
+  const parts = [];
+  const picks = FUNCS.filter(f => i.variant[f]).map(f => `${f} ${i.variant[f]}`);
+  if (picks.length) parts.push('glibc picks: ' + picks.join(', '));
+  const d = Object.entries(i.dup);
+  if (d.length) parts.push('Byte-identical code to a lower ISA level (not re-measured): ' + d.map(([b, s]) => `${b} = ${s}`).join(', '));
+  return parts.join('. ');
+}
+
+function render() {
+  const m = sel.metric, vi = VAL[m];
+  document.getElementById('metric-name').textContent = { ns: 'time', cyc: 'cycles', ins: 'instructions' }[m];
+  const Q = [], I = [];
+  D.queries.forEach((q, k) => { if (queryOk(q)) Q.push(k); });
+  D.impls.forEach((i, k) => { if (implOk(i)) I.push(k); });
+  updateSelectors();
+
+  // keep implementations that have a value for every selected point
+  const complete = [], incomplete = [];
+  for (const k of I) {
+    const mp = byImpl[k];
+    let has = 0;
+    for (const q of Q) { const r = mp.get(q); if (r && r[vi] != null) has++; }
+    if (has == Q.length && Q.length) complete.push(k);
+    else if (has > 0 || Q.length) incomplete.push([k, has]);
+  }
+  const base = new Map();
+  for (const q of Q) {
+    let b = Infinity;
+    for (const k of complete) { const v = byImpl[k].get(q)[vi]; if (v < b) b = v; }
+    base.set(q, b);
+  }
+  const c = constant_add[m];
+  const score = new Map();
+  for (const k of complete) {
+    let acc = 0;
+    for (const q of Q) acc += Math.log((byImpl[k].get(q)[vi] + c) / (base.get(q) + c));
+    score.set(k, Math.exp(acc / Q.length));
+  }
+  const sorted = complete.slice().sort((a, b) => score.get(a) - score.get(b));
+
+  const nothing = !sorted.length;
+  document.getElementById('nothing-selected').style.display = nothing ? 'block' : 'none';
+  document.querySelectorAll('.comparison').forEach(e => e.style.display = nothing ? 'none' : '');
+  document.getElementById('scale_hint').textContent =
+    `Geometric mean over ${Q.length} test point${Q.length == 1 ? '' : 's'} of ${m == 'ns' ? 'time' : m} relative to the best implementation for that point.`;
+
+  // ---- summary
+  const tbody = document.getElementById('summary');
+  tbody.textContent = '';
+  const maxRatio = 10000;
+  for (const k of sorted) {
+    const i = D.impls[k];
+    const tr = document.createElement('tr');
+    tr.className = 'summary-row';
+    tr.dataset.impl = k;
+    const tdn = document.createElement('td');
+    tdn.className = 'summary-name';
+    const rm = document.createElement('span');
+    rm.className = 'remove-system'; rm.textContent = '✕'; rm.title = 'Remove this ISA level from the selection';
+    rm.addEventListener('click', e => { e.stopPropagation(); sel.isa[i.isa] = false; render(); saveHash(); });
+    tdn.appendChild(rm);
+    const a = document.createElement('a');
+    a.textContent = implLabel(i);
+    a.style.color = `oklch(var(--hashed-link-lightness) 0.2018 ${nameToHue(i.family)})`;
+    a.title = 'Click: show only this library';
+    a.addEventListener('click', e => { for (const f in sel.family) sel.family[f] = f == i.family; render(); saveHash(); });
+    tdn.appendChild(a);
+    const n = implNote(i);
+    if (n) tdn.appendChild(note(n));
+    tdn.appendChild(document.createTextNode(': '));
+    const ratio = score.get(k), pct = ratio / maxRatio * 100;
+    const tdb = document.createElement('td');
+    tdb.className = 'summary-bar-cell';
+    const bar = document.createElement('div');
+    bar.className = 'summary-bar';
+    bar.style.background = `linear-gradient(to right,
+      var(--bar-color1) 0%, var(--bar-color1) ${Math.min(100, pct)}%,
+      var(--bar-color2) ${Math.min(100, pct)}%, var(--bar-color2) ${Math.min(100, pct * 10)}%,
+      var(--bar-color3) ${Math.min(100, pct * 10)}%, var(--bar-color3) ${Math.min(100, pct * 100)}%,
+      var(--bar-color4) ${Math.min(100, pct * 100)}%, var(--bar-color4) ${Math.min(100, pct * 1000)}%,
+      transparent ${Math.min(100, pct * 1000)}%, transparent 100%)`;
+    tdb.title = `${i.name}: ×${ratio.toFixed(3)} of the best, over ${Q.length} points`;
+    tdb.appendChild(bar);
+    if (Q.length == 1) {
+      const ex = document.createElement('span');
+      ex.className = 'summary-extra';
+      const r = byImpl[k].get(Q[0]);
+      ex.textContent = fmtValue(r[vi], m) + (m == 'ns' && r[5] ? `  ${r[5].toFixed(1)} GB/s` : '');
+      tdb.appendChild(ex);
+    }
+    const tdx = document.createElement('td');
+    tdx.className = 'summary-number';
+    tdx.textContent = `×${ratio.toFixed(2)}`;
+    tr.appendChild(tdn); tr.appendChild(tdb); tr.appendChild(tdx);
+    tr.addEventListener('mouseover', () => hiliteColumn(k, true));
+    tr.addEventListener('mouseout', () => hiliteColumn(k, false));
+    tbody.appendChild(tr);
+  }
+  const hidden = document.getElementById('hidden-impls');
+  const inc = incomplete.filter(([k, h]) => h > 0);
+  hidden.textContent = inc.length ? 'Not ranked (no result for some selected points — e.g. a machine with fewer cores has none for the higher thread counts): ' +
+    inc.map(([k, h]) => `${D.impls[k].name} (${D.machines[D.impls[k].machine].cpu}) ${h}/${Q.length}`).join(', ') : '';
+
+  // ---- details
+  const head = document.getElementById('details_head'), body = document.getElementById('details_body');
+  head.textContent = ''; body.textContent = '';
+  const th0 = document.createElement('th'); th0.className = 'stick-left'; head.appendChild(th0);
+  for (const k of sorted) {
+    const th = document.createElement('th');
+    th.textContent = D.impls[k].name + '\n' + D.machines[D.impls[k].machine].cpu;
+    th.className = 'th-entry'; th.dataset.impl = k;
+    head.appendChild(th);
+  }
+  const LIMIT = 1500;
+  for (const q of Q.slice(0, LIMIT)) {
+    const tr = document.createElement('tr');
+    const tq = document.createElement('td');
+    tq.className = 'qname stick-left'; tq.style.background = 'var(--background-color)';
+    tq.textContent = D.queries[q].label;
+    tr.appendChild(tq);
+    for (const k of sorted) {
+      const td = document.createElement('td');
+      const r = byImpl[k].get(q);
+      td.textContent = fmtValue(r[vi], m);
+      td.className = 'shadow';
+      const ratio = (r[vi] + c) / (base.get(q) + c);
+      td.title = `${D.impls[k].name}: ×${ratio.toFixed(2)}` + (r[5] ? `, ${r[5].toFixed(1)} GB/s` : '') +
+        (r[3] != null ? `, ${r[3].toFixed(1)} cycles` : '') + (r[4] != null ? `, ${r[4].toFixed(0)} instructions` : '');
+      colorize(td, base.get(q) == r[vi] ? 1 : ratio);
+      tr.appendChild(td);
+    }
+    body.appendChild(tr);
+  }
+  if (Q.length > LIMIT) {
+    const tr = document.createElement('tr'); const td = document.createElement('td');
+    td.textContent = `… ${Q.length - LIMIT} more points (narrow the selection)`; td.className = 'qname';
+    tr.appendChild(td); body.appendChild(tr);
+  }
+  renderChecks();
+}
+
+function hiliteColumn(k, on) {
+  document.querySelectorAll(`#details th[data-impl="${k}"]`).forEach(e => e.classList.toggle('th-entry-hilite', on));
+}
+
+// ratios fed to colorize(): green, orange, red, dark red (white text)
+const SEV = { ok: 1, no: 4, crash: 8, fail: 40 };
+function renderChecks() {
+  for (const [id, lv] of [['lg-ok', SEV.ok], ['lg-no', SEV.no], ['lg-crash', SEV.crash], ['lg-fail', SEV.fail]]) {
+    const e = document.getElementById(id); if (e) { colorize(e, lv); e.style.fontWeight = lv == SEV.fail ? 'bold' : 'normal'; }
+  }
+  const group = document.getElementById('checks_group');
+  const head = document.getElementById('checks_head'), body = document.getElementById('checks_body');
+  group.textContent = ''; head.textContent = ''; body.textContent = '';
+  const funcs = FUNCS;
+  const rows = D.checks.filter(c => machineOk(D.machines[c[0]]) && sel.family[famOf(c[1])]);
+  if (!rows.length) return;
+  const info = [...new Set(rows.filter(c => c[4] == 'INFO').map(c => c[2] + ':' + c[3]))];
+  info.sort((a, b) => funcs.indexOf(a.split(':')[0]) - funcs.indexOf(b.split(':')[0]) || a.localeCompare(b));
+  const cols = funcs.map(f => ['REQ', f]).concat(info.map(t => ['INFO', t]));
+
+  const g0 = document.createElement('th'); group.appendChild(g0);
+  const g1 = document.createElement('th'); g1.colSpan = funcs.length; g1.className = 'chk-group';
+  g1.textContent = 'Required by ISO C (C11/C23)'; group.appendChild(g1);
+  if (info.length) {
+    const g2 = document.createElement('th'); g2.colSpan = info.length; g2.className = 'chk-group chk-sep';
+    g2.textContent = 'Beyond the standard — relied upon in practice, not bugs'; group.appendChild(g2);
+  }
+  const th0 = document.createElement('th'); head.appendChild(th0);
+  cols.forEach(([k, t], i) => {
+    const th = document.createElement('th');
+    th.textContent = k == 'REQ' ? t : t.replace(':', '\n');
+    if (k == 'INFO' && i == funcs.length) th.className = 'chk-sep';
+    head.appendChild(th);
+  });
+
+  const keys = [...new Set(rows.map(c => c[0] + '|' + c[1]))];
+  const order = FAMILY_ORDER;
+  keys.sort((a, b) => {
+    const [ma, ia] = a.split('|'), [mb, ib] = b.split('|');
+    return ma - mb || (order.indexOf(famOf(ia)) + 1 || 99) - (order.indexOf(famOf(ib)) + 1 || 99) || ia.localeCompare(ib);
+  });
+  for (const key of keys) {
+    const [mi, impl] = key.split('|');
+    const mine = rows.filter(c => String(c[0]) == mi && c[1] == impl);
+    const tr = document.createElement('tr');
+    const tn = document.createElement('td'); tn.className = 'qname';
+    tn.textContent = `${impl} (${D.machines[mi].label})`;
+    tr.appendChild(tn);
+    cols.forEach(([k, t], i) => {
+      const td = document.createElement('td');
+      const cs = k == 'REQ' ? mine.filter(c => c[4] == 'REQ' && c[2] == t)
+                            : mine.filter(c => c[4] == 'INFO' && c[2] + ':' + c[3] == t);
+      if (cs.length) {
+        const bad = cs.filter(c => c[5] != 'ok');
+        let level;
+        if (k == 'REQ') {
+          td.textContent = bad.length ? bad.map(c => (c[5] == 'FAIL' ? 'FAIL ' : c[5] + ' ') + c[3]).join(', ') : 'ok';
+          level = bad.length ? SEV.fail : SEV.ok;
+        } else if (!bad.length) {
+          td.textContent = 'yes'; level = SEV.ok;
+        } else if (bad[0][5] == 'FAIL') {
+          td.textContent = 'no'; level = SEV.no;
+        } else {
+          td.textContent = bad[0][5].toLowerCase(); level = SEV.crash;
+        }
+        colorize(td, level);
+        td.style.fontWeight = level == SEV.fail ? 'bold' : 'normal';
+        td.title = bad.map(c => `${c[3]}: ${c[5]} — ${c[6]}`).join('\n') || `${cs.length} test(s) passed`;
+      }
+      if (k == 'INFO' && i == funcs.length) td.className = 'chk-sep';
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  }
+}
+
+function setTheme(t) {
+  document.documentElement.setAttribute('data-theme', t);
+  window.localStorage.setItem('theme', t);
+  document.getElementById('toggle-dark').style.display = t == 'light' ? 'inline-block' : 'none';
+  document.getElementById('toggle-light').style.display = t == 'dark' ? 'inline-block' : 'none';
+  render();
+}
+document.getElementById('toggle-dark').addEventListener('click', () => setTheme('dark'));
+document.getElementById('toggle-light').addEventListener('click', () => setTheme('light'));
+
+// checks also list libraries that have no bench rows
+for (const c of D.checks) {
+  const f = famOf(c[1]);
+  if (!groups.family.values.some(([v]) => v == f)) groups.family.values.push([f, f]);
+}
+loadHash();
+for (const [v] of groups.family.values) if (!(v in sel.family)) sel.family[v] = v != 'ref';
+buildSelectors();
+setTheme(window.localStorage.getItem('theme') ||
+  (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+# made by the scripts in benchmark/: sources of the libraries, everything built
+# from them, raw results of local runs, archives
+benchmark/deps/
+benchmark/build/
+benchmark/results/
+benchmark/dist/
+
+__pycache__/
+.DS_Store
