@@ -74,6 +74,21 @@ th { padding-bottom: 0.5rem; }
 #details th, #checks th { vertical-align: bottom; white-space: pre; }
 #details td, #checks td { white-space: pre; font-family: monospace; text-align: right; padding: 0.1rem 0.5rem; }
 #details td.qname, #checks td.qname { text-align: left; font-family: 'Inter', sans-serif; }
+/* Cover the cell spacing and the left page margin as columns scroll underneath. */
+#details .stick-left {
+  z-index: 1;
+  background-color: var(--background-color);
+  outline: 1px solid var(--background-color);
+}
+#details .stick-left::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  right: 100%;
+  width: 100vw;
+  background-color: var(--background-color);
+}
 .shadow:hover { box-shadow: 0 0 1rem var(--shadow-color); position: relative; }
 #nothing-selected { display: none; font-size: 32pt; font-weight: bold; color: var(--nothing-selected-color); }
 .note { position: relative; display: inline-block; cursor: help; }
@@ -563,7 +578,7 @@ function render() {
   for (const q of Q.slice(0, LIMIT)) {
     const tr = document.createElement('tr');
     const tq = document.createElement('td');
-    tq.className = 'qname stick-left'; tq.style.background = 'var(--background-color)';
+    tq.className = 'qname stick-left';
     tq.textContent = D.queries[q].label;
     tr.appendChild(tq);
     for (const k of sorted) {
