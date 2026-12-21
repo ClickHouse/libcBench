@@ -18,8 +18,8 @@ The Neoverse-V2 and Xeon runs used EC2 instances. Cycle and instruction
 counts were unavailable on Neoverse-N1 and Xeon.
 
 We measured pg83/str separately on both x86-64 systems and Folly on all
-systems except the M1. We kept the same CPU selection, timing settings
-and test points for each supported function. On Cortex-A76 we warmed up
+six systems. We kept the same CPU selection, timing settings and test
+points for each supported function. On Cortex-A76 we warmed up
 the core with a Folly `memcpy` sweep, then ran `-i aor-simd,folly` to check
 the two implementations on the same buffers. We kept the original AOR
 results. The separate Xeon runs used fresh EC2 instances of the same type
@@ -63,8 +63,9 @@ pointers before timing starts.
 On AArch64, Folly bundles a snapshot of Arm optimized-routines (AOR).
 Its AdvSIMD `memcpy` and `memmove` match `aor-simd` byte for byte in these
 builds. Its SVE copies and its AdvSIMD and SVE fills differ from the
-standalone AOR versions. The Folly row measures the routine its resolver
-selects on each CPU.
+standalone AOR versions. We verified the resolved function addresses
+before timing all four Arm runs. Cortex-A76, Apple M1 and Neoverse-N1
+selected AdvSIMD for all three functions. Neoverse-V2 selected SVE.
 
 The benchmark runs pinned to one core and reports nanoseconds per call and, where the kernel
 allows `perf_event_open`, core cycles and instructions per call. There are three kinds of
