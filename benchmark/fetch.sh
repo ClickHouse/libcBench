@@ -32,7 +32,9 @@ checkout() {
       cd "$stage/$name"
       git config http.followRedirects false
       git remote add origin "$url"
-      git sparse-checkout set "$@"
+      # Cone mode also checks out files directly in each parent directory.
+      # Folly needs the assembly and Arm selectors in folly/ above folly/external/aor.
+      git sparse-checkout set --cone "$@"
       git fetch -q --depth=1 --filter=blob:none origin "$revision"
       git checkout -q --detach "$revision"
     )
