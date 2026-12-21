@@ -53,6 +53,7 @@ fi
 checkout aor https://github.com/ARM-software/optimized-routines.git f67e7daa5457646fad9f75580263dba654c988aa string
 checkout stringzilla https://github.com/ashvardanian/StringZilla.git 3cd0f9bcab97912dd36ca4ca4253f1f46b33ef8e include
 checkout pg83-str https://github.com/pg83/str.git 5f932e8b7e7fb9117362ed6919510d764b2f25ef dev/opt
+checkout folly https://github.com/meta/folly.git 56cde309063399c63f33567e36f43292217869b4 folly/external/aor
 checkout bionic https://android.googlesource.com/platform/bionic 731631f300090436d7f5df80d50b6275c8c60a93 \
   libc/arch-x86_64 libc/arch-arm64 libc/arch-x86 libc/private libc/kernel/uapi
 

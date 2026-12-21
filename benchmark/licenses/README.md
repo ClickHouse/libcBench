@@ -38,6 +38,7 @@ For custom revisions or sysroots, check their notices before redistribution.
 | [Android Bionic](https://android.googlesource.com/platform/bionic/) | [Intel x86-64 routines and Oryon AArch64 routines](Bionic.txt). The Oryon copy routines use the [MIT option](Arm.txt). |
 | [StringZilla](https://github.com/ashvardanian/StringZilla/tree/v5.3.2) | Ash Vardanian and contributors. [Apache 2.0](Apache-2.0.txt) |
 | [pg83/str](https://github.com/pg83/str/tree/5f932e8b7e7fb9117362ed6919510d764b2f25ef) | x86-64 static library. [MIT license](pg83-str.txt) |
+| [Folly](https://github.com/meta/folly/tree/56cde309063399c63f33567e36f43292217869b4/folly) | x86-64 assembly and AArch64 selectors. Copyright (c) Meta Platforms, Inc. and affiliates. Copyright (c) Facebook, Inc. and its affiliates. [Apache 2.0](Apache-2.0.txt). The bundled Arm routines in `external/aor` use the [MIT option](Arm.txt). |
 | [ClickHouse](https://github.com/ClickHouse/ClickHouse/tree/34a648135d4cb21414ed222453066c1d3a433211/base/glibc-compatibility/memcpy) | `inline_memcpy`, Copyright 2016-2026 ClickHouse, Inc. [Apache 2.0](Apache-2.0.txt) |
 | [FastMemcpy](https://github.com/skywind3000/FastMemcpy) | SSE and AVX versions from ClickHouse’s `utils/memcpy-bench`. [MIT license](FastMemcpy.txt) |
 | [Cosmopolitan](https://github.com/jart/cosmopolitan) | `memcpy_jart.S` from ClickHouse’s `utils/memcpy-bench`. [Copyright and permission notice](Cosmopolitan.txt) |
