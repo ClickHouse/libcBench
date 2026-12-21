@@ -14,9 +14,12 @@ stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
 d=$stage/libcBench/benchmark
 mkdir -p "$d/$B"
 cp -r AGENTS.md ./*.sh ./*.py src distributions licenses "$d/"
-cp -r "$B/lib" "$B/variants.h" "$B/dups.h" "$B/toolchain.txt" "$B/versions.txt" "$d/$B/"
-cp ../LICENSE ../README.md "$stage/libcBench/"
+cp -r "$B/lib" "$B/toolchain.txt" "$B/versions.txt" "$d/$B/"
+# The build host's native ISA may be unsupported on the recipient.
+sed '/, native,/d' "$B/variants.h" > "$d/$B/variants.h"
+sed '/-native"/d' "$B/dups.h" > "$d/$B/dups.h"
+cp ../LICENSE ../README.md ../AGENTS.md "$stage/libcBench/"
 mkdir -p dist
 out=dist/libcBench-$ARCH.tar.gz
-tar -czf "$out" -C "$stage" --owner=0 --group=0 --exclude=__pycache__ libcBench
+tar -czf "$out" -C "$stage" --owner=0 --group=0 --exclude=__pycache__ --exclude='*_native.a' libcBench
 echo "$out: $(du -h "$out" | cut -f1), $(tar -tzf "$out" | wc -l) files"

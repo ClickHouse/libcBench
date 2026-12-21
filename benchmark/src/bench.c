@@ -5,9 +5,9 @@
 //          aligned and misaligned, 0 B .. 256 MiB
 //   dist   sizes drawn at random per call -- the Google fleet distributions shipped
 //          with llvm-libc (libc/benchmarks/distributions) plus synthetic uniform /
-//          log-uniform ones -- at random offsets inside a window (L1 .. DRAM sized),
+//          log-uniform ones -- at random offsets inside an address window,
 //          alternating copy direction, so size-dispatch branches are not trivially
-//          predicted and the cache footprint is controlled
+//          predicted
 //
 // --threads 1,2,4,... runs the same work on N threads at once, each pinned to its
 // own CPU from the affinity mask (use taskset -c LIST) with private buffers: memory
@@ -78,11 +78,15 @@ static int perf_open(uint64_t config) {
 
 static uint64_t perf_read(int fd) {
   uint64_t v = 0;
-  if (fd < 0 || read(fd, &v, sizeof v) != sizeof v) return 0;
+  if (fd < 0) return 0;
+  if (read(fd, &v, sizeof v) != sizeof v) {
+    fprintf(stderr, "cannot read performance counter\n");
+    exit(1);
+  }
   return v;
 }
 
-static volatile long sink;
+static _Thread_local volatile uintptr_t sink;
 
 typedef struct {
   int kind;
@@ -98,7 +102,7 @@ typedef struct {
 __attribute__((noinline)) static void run_fixed(const work_t *w, long iters) {
   unsigned char *d = w->d, *s = w->s;
   size_t n = w->n;
-  long acc = 0;
+  uintptr_t acc = 0;
   switch (w->kind) {
   case B_MEMCPY:
   case B_MEMMOVE:
@@ -123,12 +127,12 @@ __attribute__((noinline)) static void run_fixed(const work_t *w, long iters) {
   }
   case B_MEMCHR: {
     memchr_fn f = (memchr_fn)w->fn;
-    for (long i = 0; i < iters; i++) acc += (long)(uintptr_t)f(s, 0x5a, n);
+    for (long i = 0; i < iters; i++) acc += (uintptr_t)f(s, 0x5a, n);
     break;
   }
   case B_STRLEN: {
     strlen_fn f = (strlen_fn)w->fn;
-    for (long i = 0; i < iters; i++) acc += (long)f((const char *)s);
+    for (long i = 0; i < iters; i++) acc += f((const char *)s);
     break;
   }
   }
@@ -136,7 +140,7 @@ __attribute__((noinline)) static void run_fixed(const work_t *w, long iters) {
 }
 
 __attribute__((noinline)) static void run_dist(const work_t *w, long iters) {
-  long acc = 0;
+  uintptr_t acc = 0;
   size_t cnt = w->cnt;
   const uint32_t *sz = w->sizes, *dof = w->doff, *sof = w->soff;
   unsigned char *d = w->d, *s = w->s;
@@ -167,7 +171,7 @@ __attribute__((noinline)) static void run_dist(const work_t *w, long iters) {
     }
     case B_MEMCHR: {
       memchr_fn f = (memchr_fn)w->fn;
-      for (size_t i = 0; i < cnt; i++) acc += (long)(uintptr_t)f(s + sof[i], 0x5a, sz[i]);
+      for (size_t i = 0; i < cnt; i++) acc += (uintptr_t)f(s + sof[i], 0x5a, sz[i]);
       break;
     }
     }
@@ -188,7 +192,7 @@ typedef struct {
   pthread_t tid;
   int idx;
   work_t w;    // this thread's work (own buffers)
-  double ns;   // last run's duration
+  double start, end; // common monotonic clock across workers
 } worker_t;
 
 static worker_t workers[CPU_SETSIZE];
@@ -201,7 +205,17 @@ static void pin_self(int cpu) {
   cpu_set_t cs;
   CPU_ZERO(&cs);
   CPU_SET(cpu, &cs);
-  sched_setaffinity(0, sizeof cs, &cs);
+  if (sched_setaffinity(0, sizeof cs, &cs)) {
+    perror("sched_setaffinity");
+    exit(1);
+  }
+}
+
+static void check_pthread(int error, const char *what) {
+  if (error) {
+    fprintf(stderr, "%s: %s\n", what, strerror(error));
+    exit(1);
+  }
 }
 
 static void *worker_main(void *arg) {
@@ -210,21 +224,21 @@ static void *worker_main(void *arg) {
   for (;;) {
     pthread_barrier_wait(&bar_go);
     if (quit) return NULL;
-    double t0 = now_ns();
+    me->start = now_ns();
     run_work(&me->w, cur_iters);
-    me->ns = now_ns() - t0;
+    me->end = now_ns();
     pthread_barrier_wait(&bar_done);
   }
 }
 
 static void start_threads(int n) {
   nthreads = n;
-  pthread_barrier_init(&bar_go, NULL, (unsigned)n);
-  pthread_barrier_init(&bar_done, NULL, (unsigned)n);
+  check_pthread(pthread_barrier_init(&bar_go, NULL, (unsigned)n), "pthread_barrier_init");
+  check_pthread(pthread_barrier_init(&bar_done, NULL, (unsigned)n), "pthread_barrier_init");
   quit = 0;
   for (int i = 1; i < n; i++) {
     workers[i].idx = i;
-    pthread_create(&workers[i].tid, NULL, worker_main, &workers[i]);
+    check_pthread(pthread_create(&workers[i].tid, NULL, worker_main, &workers[i]), "pthread_create");
   }
   pin_self(cpus[0]); // the main thread is worker 0
 }
@@ -232,30 +246,32 @@ static void start_threads(int n) {
 static void stop_threads(void) {
   quit = 1;
   if (nthreads > 1) pthread_barrier_wait(&bar_go);
-  for (int i = 1; i < nthreads; i++) pthread_join(workers[i].tid, NULL);
+  for (int i = 1; i < nthreads; i++) check_pthread(pthread_join(workers[i].tid, NULL), "pthread_join");
   pthread_barrier_destroy(&bar_go);
   pthread_barrier_destroy(&bar_done);
   nthreads = 1;
 }
 
-// Run all threads once with cur_iters; returns wall time (slowest thread).
+// Run all threads once with cur_iters; returns wall time from first start to last finish.
 static double run_all(void) {
   if (nthreads > 1) pthread_barrier_wait(&bar_go);
-  double t0 = now_ns();
+  workers[0].start = now_ns();
   run_work(&workers[0].w, cur_iters);
-  workers[0].ns = now_ns() - t0;
+  workers[0].end = now_ns();
   if (nthreads > 1) pthread_barrier_wait(&bar_done);
-  double wall = 0;
-  for (int i = 0; i < nthreads; i++)
-    if (workers[i].ns > wall) wall = workers[i].ns;
-  return wall;
+  double first = workers[0].start, last = workers[0].end;
+  for (int i = 1; i < nthreads; i++) {
+    if (workers[i].start < first) first = workers[i].start;
+    if (workers[i].end > last) last = workers[i].end;
+  }
+  return last - first;
 }
 
 typedef struct {
   double ns;   // per unit, per thread (median over reps, mean over threads)
   double cyc;  // thread 0
   double ins;  // thread 0
-  double wall; // per unit, wall clock (slowest thread)
+  double wall; // per unit, wall clock across all workers
 } sample_t;
 
 static int cmp_dbl(const void *a, const void *b) {
@@ -269,7 +285,8 @@ static sample_t measure(long *iters_out) {
   run_all(); // warm up caches / page tables / predictors
   for (;;) {
     double t = run_all();
-    if (t > min_time_ns / 8 || cur_iters > (1L << 40)) {
+    if (cur_iters > (1L << 40)) break;
+    if (t > min_time_ns / 8) {
       long want = (long)(cur_iters * (min_time_ns / (t > 1 ? t : 1)));
       cur_iters = want > 1 ? want : 1;
       break;
@@ -277,13 +294,13 @@ static sample_t measure(long *iters_out) {
     cur_iters *= 4;
   }
   double ns[64], cyc[64], ins[64], wall[64];
-  int R = reps > 64 ? 64 : reps;
+  int R = reps;
   for (int r = 0; r < R; r++) {
     uint64_t c0 = perf_read(pfd_cyc), i0 = perf_read(pfd_ins);
     double w = run_all();
     uint64_t c1 = perf_read(pfd_cyc), i1 = perf_read(pfd_ins);
     double sum = 0;
-    for (int i = 0; i < nthreads; i++) sum += workers[i].ns;
+    for (int i = 0; i < nthreads; i++) sum += workers[i].end - workers[i].start;
     ns[r] = sum / nthreads / cur_iters;
     wall[r] = w / cur_iters;
     cyc[r] = pfd_cyc >= 0 ? (double)(c1 - c0) / cur_iters : NAN;
@@ -330,19 +347,20 @@ static void alloc_bufs(int n, size_t len) {
   pthread_t t[CPU_SETSIZE];
   for (int i = 0; i < n; i++) {
     bufs[i].D = big_alloc(len), bufs[i].S = big_alloc(len);
-    pthread_create(&t[i], NULL, touch_main, (void *)(intptr_t)i);
+    check_pthread(pthread_create(&t[i], NULL, touch_main, (void *)(intptr_t)i), "pthread_create");
   }
-  for (int i = 0; i < n; i++) pthread_join(t[i], NULL);
+  for (int i = 0; i < n; i++) check_pthread(pthread_join(t[i], NULL), "pthread_join");
 }
 
 // ------------------------------------------------------------------ distributions
 
 enum { D_TABLE, D_UNIFORM, D_LOGUNIFORM };
+enum { DIST_BINS = 4097 }; // sizes 0 through 4096 inclusive
 typedef struct {
   char name[64];
   int type;
   int kinds[4], nk; // -1 terminated list of bench kinds it applies to
-  double p[4096];
+  double p[DIST_BINS];
   int np;
   size_t lo, hi; // synthetic
 } dist_t;
@@ -377,6 +395,7 @@ static int load_dists(const char *dir, dist_t **out) {
              {"Uniform384To4096", {B_MEMCPY}, 1}};
   static const char *const letters = "ABDLMQSUW";
   dist_t *v = calloc(64, sizeof *v);
+  if (!v) { perror("calloc"); exit(1); }
   int n = 0;
   for (size_t m = 0; m < sizeof map / sizeof map[0]; m++) {
     for (const char *l = letters; *l; l++) {
@@ -389,15 +408,30 @@ static int load_dists(const char *dir, dist_t **out) {
       }
       snprintf(path, sizeof path, "%s/%s.csv", dir, name);
       FILE *f = fopen(path, "r");
-      if (!f) continue;
+      if (!f) { perror(path); exit(1); }
       dist_t *d = &v[n];
       snprintf(d->name, sizeof d->name, "%s", name);
       d->type = D_TABLE;
       memcpy(d->kinds, map[m].kinds, sizeof d->kinds);
       d->nk = map[m].nk;
-      while (d->np < 4096 && fscanf(f, "%lf%*[,\n ]", &d->p[d->np]) == 1) d->np++;
+      double total = 0;
+      char sep;
+      do {
+        double weight;
+        if (d->np == DIST_BINS || fscanf(f, "%lf", &weight) != 1 || weight < 0 || !isfinite(weight)) {
+          fprintf(stderr, "invalid distribution: %s\n", path);
+          exit(1);
+        }
+        total += weight;
+        d->p[d->np++] = weight;
+      } while (fscanf(f, " %c", &sep) == 1 && sep == ',');
+      if (!feof(f) || ferror(f) || !isfinite(total) || total == 0 ||
+          (!strcmp(name, "Uniform384To4096") && d->np != DIST_BINS)) {
+        fprintf(stderr, "invalid distribution: %s\n", path);
+        exit(1);
+      }
       fclose(f);
-      if (d->np) n++;
+      n++;
     }
   }
   n = add_synthetic(v, n);
@@ -411,7 +445,7 @@ static int dist_applies(const dist_t *d, int b) {
   return 0;
 }
 
-static size_t dist_max(const dist_t *d) { return d->type == D_TABLE ? (size_t)d->np : d->hi; }
+static size_t dist_max(const dist_t *d) { return d->type == D_TABLE ? (size_t)d->np - 1 : d->hi; }
 
 enum { CNT = 8192 };
 typedef struct {
@@ -420,7 +454,7 @@ typedef struct {
 } plan_t;
 
 static void make_plan(plan_t *p, const dist_t *ds, size_t window, uint64_t seed) {
-  double cum[4096], tot = 0;
+  double cum[DIST_BINS], tot = 0;
   if (ds->type == D_TABLE)
     for (int j = 0; j < ds->np; j++) cum[j] = (tot += ds->p[j]);
   uint64_t x = 0x243F6A8885A308D3ull ^ seed;
@@ -444,7 +478,7 @@ static void make_plan(plan_t *p, const dist_t *ds, size_t window, uint64_t seed)
       n = (size_t)exp(log((double)ds->lo) + u01 * (log((double)ds->hi) - log((double)ds->lo)));
     }
     p->sz[j] = (uint32_t)n;
-    size_t room = window > n ? window - n : 1;
+    size_t room = window - n + 1;
     p->dof[j] = (uint32_t)(NEXT() % room);
     p->sof[j] = (uint32_t)(NEXT() % room);
     p->bytes += (double)n;
@@ -480,12 +514,18 @@ static size_t parse_size(const char *s) {
   case 'm': case 'M': v *= 1024 * 1024; break;
   case 'g': case 'G': v *= 1024.0 * 1024 * 1024; break;
   }
+  if (e == s || (*e && (!strchr("kKmMgG", *e) || e[1])) || !(v >= 0 && v <= (double)SIZE_MAX / 4))
+    usage();
   return (size_t)v;
 }
 
 static int parse_list(char *arg, size_t *out, int max) {
   int n = 0;
-  for (char *t = strtok(arg, ","); t && n < max; t = strtok(NULL, ",")) out[n++] = parse_size(t);
+  for (char *t = strtok(arg, ","); t; t = strtok(NULL, ",")) {
+    if (n == max) usage();
+    out[n++] = parse_size(t);
+  }
+  if (!n) usage();
   return n;
 }
 
@@ -526,6 +566,12 @@ int main(int argc, char **argv) {
     case 'd': dsel = optarg; break;
     default: usage();
     }
+  if (optind != argc || reps < 1 || reps > 64 || !(min_time_ns > 0 && min_time_ns <= 1e12) || !nthr || !nwin)
+    usage();
+  for (int i = 0; i < nthr; i++)
+    if (!thr[i] || thr[i] > CPU_SETSIZE) usage();
+  for (int i = 0; i < nwin; i++)
+    if (!windows[i] || windows[i] > UINT32_MAX) usage();
   if (!nsizes) {
     nsizes = sizeof DEFAULT_SIZES / sizeof DEFAULT_SIZES[0];
     memcpy(sizes, DEFAULT_SIZES, sizeof DEFAULT_SIZES);
@@ -543,9 +589,9 @@ int main(int argc, char **argv) {
   }
 
   cpu_set_t cs;
-  if (sched_getaffinity(0, sizeof cs, &cs) == 0)
-    for (int c = 0; c < CPU_SETSIZE; c++)
-      if (CPU_ISSET(c, &cs)) cpus[ncpus++] = c;
+  if (sched_getaffinity(0, sizeof cs, &cs)) { perror("sched_getaffinity"); return 1; }
+  for (int c = 0; c < CPU_SETSIZE; c++)
+    if (CPU_ISSET(c, &cs)) cpus[ncpus++] = c;
   int max_thr = 1;
   for (int i = 0; i < nthr; i++)
     if ((int)thr[i] > max_thr) max_thr = (int)thr[i];
@@ -591,7 +637,7 @@ int main(int argc, char **argv) {
     return 1;
   }
   fprintf(out, "arch,cpu,cpus,threads,impl,variant,bench,mode,align,size,window,ns,wall_ns,cycles,"
-               "instructions,gbps_per_thread,gbps_total,iters,dup_of\n");
+               "instructions,gbps_per_thread,gbps_total,iters,dup_of,reps,min_time_ms\n");
 
   int do_sweep = !strcmp(mode, "sweep") || !strcmp(mode, "all");
   int do_dist = !strcmp(mode, "dist") || !strcmp(mode, "all");
@@ -610,7 +656,9 @@ int main(int argc, char **argv) {
   size_t blen = maxn + overlap_delta(maxn) + maxw + 8192;
   alloc_bufs(max_thr, blen);
   plan_t *plans = calloc((size_t)max_thr, sizeof *plans);
+  if (!plans) { perror("calloc"); return 1; }
 
+  int measured = 0;
   for (int ti = 0; ti < nthr; ti++) {
     int T = (int)thr[ti];
     start_threads(T);
@@ -625,10 +673,10 @@ int main(int argc, char **argv) {
         if (!name_selected(bsel, bnames[b])) continue;
         const void *fn = impl_func(im, bfunc[b]);
         if (!fn) continue;
-        const char *dup = dedupe ? impl_dup_of(im, bfunc[b]) : NULL;
+        const char *dup = dedupe ? impl_dup_of(im, bfunc[b], isel) : NULL;
         const char *variant = !strncmp(im->name, "glibc", 5) ? glibc_resolved(bfunc[b]) : "";
         if (dup) {
-          fprintf(out, "%s,%s,%s,%d,%s,%s,%s,dup,,,,,,,,,,,%s\n", u.machine, cpu_model, cpulist, T,
+          fprintf(out, "%s,%s,%s,%d,%s,%s,%s,dup,,,,,,,,,,,%s,,\n", u.machine, cpu_model, cpulist, T,
                   im->name, variant, bnames[b], dup);
           continue;
         }
@@ -665,11 +713,12 @@ int main(int argc, char **argv) {
               }
               long iters;
               sample_t r = measure(&iters);
+              measured = 1;
               double bytes = (double)n; // GB/s = n / time, as conventionally quoted
-              fprintf(out, "%s,%s,%s,%d,%s,%s,%s,sweep,%s,%zu,,%.3f,%.3f,%.2f,%.1f,%.3f,%.3f,%ld,\n",
+              fprintf(out, "%s,%s,%s,%d,%s,%s,%s,sweep,%s,%zu,,%.3f,%.3f,%.2f,%.1f,%.3f,%.3f,%ld,,%d,%g\n",
                       u.machine, cpu_model, cpulist, T, im->name, variant, bnames[b], aname, n, r.ns,
                       r.wall, r.cyc, r.ins, r.ns > 0 ? bytes / r.ns : 0,
-                      r.wall > 0 ? T * bytes / r.wall : 0, iters);
+                      r.wall > 0 ? T * bytes / r.wall : 0, iters, reps, min_time_ns / 1e6);
               fflush(out);
             }
             fputc('.', stderr);
@@ -681,9 +730,12 @@ int main(int argc, char **argv) {
             if (!dist_applies(ds, b) || !name_selected(dsel, ds->name)) continue;
             for (int wi = 0; wi < nwin; wi++) {
               size_t window = windows[wi];
+              if (dist_max(ds) > window) continue;
+              double total_bytes = 0;
               for (int t = 0; t < T; t++) {
                 plan_t *p = &plans[t];
                 make_plan(p, ds, window, (uint64_t)k * 1000003u + (uint64_t)t);
+                total_bytes += p->bytes;
                 unsigned char *D = bufs[t].D, *S = bufs[t].S;
                 size_t span = window + dist_max(ds) + 64;
                 if (b == B_MEMCMP || b == B_BCMP)
@@ -695,13 +747,14 @@ int main(int argc, char **argv) {
               }
               long iters;
               sample_t r = measure(&iters);
+              measured = 1;
               char wb[32];
               fmt_size(wb, sizeof wb, window);
-              double bytes = plans[0].bytes;
-              fprintf(out, "%s,%s,%s,%d,%s,%s,%s,dist,random,%s,%s,%.3f,%.3f,%.2f,%.1f,%.3f,%.3f,%ld,\n",
+              double bytes = total_bytes / T;
+              fprintf(out, "%s,%s,%s,%d,%s,%s,%s,dist,random,%s,%s,%.3f,%.3f,%.2f,%.1f,%.3f,%.3f,%ld,,%d,%g\n",
                       u.machine, cpu_model, cpulist, T, im->name, variant, bnames[b], ds->name, wb,
                       r.ns / CNT, r.wall / CNT, r.cyc / CNT, r.ins / CNT,
-                      r.ns > 0 ? bytes / r.ns : 0, r.wall > 0 ? T * bytes / r.wall : 0, iters);
+                      r.ns > 0 ? bytes / r.ns : 0, r.wall > 0 ? total_bytes / r.wall : 0, iters, reps, min_time_ns / 1e6);
               fflush(out);
               fputc('d', stderr);
             }
@@ -712,6 +765,7 @@ int main(int argc, char **argv) {
     }
     stop_threads();
   }
-  if (out != stdout) fclose(out);
+  if (out != stdout && fclose(out)) { perror(csv); return 1; }
+  if (!measured) { fprintf(stderr, "no matching benchmarks\n"); return 2; }
   return 0;
 }

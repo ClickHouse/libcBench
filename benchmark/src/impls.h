@@ -33,7 +33,7 @@ int isa_supported(const char *id);
 // Which glibc internal symbol each function resolved to ("" if unknown); set by impls_init.
 const char *glibc_resolved(int f);
 // Name of an earlier ISA variant with byte-identical code for f, or NULL.
-const char *impl_dup_of(const impl_t *im, int f);
+const char *impl_dup_of(const impl_t *im, int f, const char *selected);
 // Select impls/funcs from comma lists ("all" or NULL = everything).
 int name_selected(const char *list, const char *name);
 

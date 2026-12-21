@@ -91,11 +91,13 @@ echo "== $host: $tag, '$model', pin cpu $cpu, threads on $threads, native=${mcpu
 [ "$cmd" = plan ] && exit 0
 
 # 1. implementations, cross-built here with the same clang as every other machine
-extra=
-[ -n "$mcpu" ] && extra="native:-mcpu=$mcpu"
-if [ "$arch" = "$(uname -m)" ] && [ -z "$mcpu" ]; then extra="native:-march=native"; fi
+native=
+if [ -n "$mcpu" ]; then
+  if [ "$arch" = x86_64 ]; then native="-march=$mcpu"; else native="-mcpu=$mcpu"; fi
+fi
+mkdir -p build
 echo "== building libs into $B"
-ARCH=$arch BUILD_DIR=$B CLANG=$CLANG EXTRA_VARIANTS="$extra" ./build-libs.sh > "build/$tag-libs.log" 2>&1 \
+ARCH=$arch BUILD_DIR=$B CLANG=$CLANG NATIVE_FLAGS="$native" ./build-libs.sh > "build/$tag-libs.log" 2>&1 \
   || { tail -n 20 "build/$tag-libs.log"; exit 1; }
 
 # 2. ship
@@ -117,12 +119,15 @@ elif command -v nix >/dev/null; then
 else
   echo "remote has neither clang+ld.lld nor nix" >&2; exit 1
 fi
-WRAP env BUILD_DIR=$B CLANG=clang ./build.sh 2>&1 | grep -E 'error|warning' || true
+WRAP env BUILD_DIR=$B CLANG=clang ./build.sh
 WRAP $B/check --selftest > /dev/null 2>&1 || { echo "selftest failed on remote" >&2; exit 1; }
 mkdir -p build
 cat > build/run.sh <<'RUN'
 export BUILD_DIR=$B
-./run-check.sh > build/check.log 2>&1; echo check-rc=\$? >> build/check.log
+./run-check.sh > build/check.log 2>&1
+rc=\$?
+echo check-rc=\$rc >> build/check.log
+if (( \$rc > 1 )); then echo "checker failed, bench-rc=skipped" > build/bench.log; exit \$rc; fi
 CPU=$cpu THREAD_CPUS=$threads $q ./run-bench.sh > build/bench.log 2>&1; echo bench-rc=\$? >> build/bench.log
 RUN
 if command -v nix >/dev/null && ! command -v nm >/dev/null; then

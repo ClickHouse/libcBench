@@ -4,16 +4,31 @@
 #   extra args go to build/$ARCH/check (e.g. --quick, --huge, -i musl-v1)
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
+select_passes "$@"
 record_env
 echo "== check $ARCH -> $OUT"
 rc=0
-"$B/check" -o "$OUT/check.csv" "$@" > "$OUT/check.txt" 2> "$OUT/check.stderr" || rc=$?
-cat "$OUT/check.txt"
-while read -r label mask; do
+# Exit 1 means a required check failed. Preserve infrastructure errors.
+run_checks() {
+  local status=0
+  "$B/check" "$@" 2>> "$OUT/check.stderr" || status=$?
+  if (( status > 1 )); then
+    cat "$OUT/check.stderr" >&2
+    exit "$status"
+  fi
+  if (( status == 1 )); then rc=1; fi
+}
+: > "$OUT/check.stderr"
+if (( MAIN_PASS )); then
+  run_checks "$@" -o "$OUT/check.csv" > "$OUT/check.txt"
+  cat "$OUT/check.txt"
+fi
+for pass in "${LEVELS[@]}"; do
+  read -r label mask <<<"$pass"
   echo "== $label (GLIBC_TUNABLES=glibc.cpu.hwcaps=...)"
   GLIBC_TUNABLES=glibc.cpu.hwcaps=$mask GLIBC_LABEL=$label \
-    "$B/check" -i "$label" -o "$OUT/check-$label.csv" "$@" > "$OUT/check-$label.txt" 2>> "$OUT/check.stderr" || rc=$?
+    run_checks "$@" -i "$label" -o "$OUT/check-$label.csv" > "$OUT/check-$label.txt"
   sed -n '/^REQUIRED/,/^$/p' "$OUT/check-$label.txt" | tail -n +3
-done < <(glibc_levels)
+done
 echo "csv: $OUT/check*.csv   failures/crash details: $OUT/check.stderr"
 exit $rc

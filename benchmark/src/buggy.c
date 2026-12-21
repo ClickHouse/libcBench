@@ -13,6 +13,13 @@ void *buggy_memcpy(void *d, const void *s, size_t n) {
   return d;
 }
 
+// Corrupt the source before copying. Comparing the two buffers afterward misses this.
+void *buggy_source_write(void *d, const void *s, size_t n) {
+  if (n) *(volatile unsigned char *)s = 0;
+  for (size_t i = 0; i < n; i++) ((unsigned char *)d)[i] = ((const unsigned char *)s)[i];
+  return d;
+}
+
 // Always copies forward: breaks dst > src overlap.
 void *buggy_memmove(void *d, const void *s, size_t n) {
   unsigned char *dp = d;
@@ -45,10 +52,10 @@ int buggy_bcmp(const void *a, const void *b, size_t n) {
   return 0;
 }
 
-// end = s + n overflows for huge n; and compares c without converting.
+// Compares c without converting it to unsigned char.
 void *buggy_memchr(const void *s, int c, size_t n) {
-  const unsigned char *p = s, *end = p + n;
-  for (; p < end; p++)
+  const unsigned char *p = s;
+  for (; n; n--, p++)
     if (*p == c) return (void *)p;
   return NULL;
 }

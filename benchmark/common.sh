@@ -29,6 +29,7 @@ NO_V3="$NO_V4,-AVX2,-AVX,-BMI1,-BMI2,-FMA,-F16C,-LZCNT,-MOVBE,-AVX_Fast_Unaligne
 NO_V2="$NO_V3,-SSE4_2,-SSE4_1,-SSSE3,-SSE3,-POPCNT,-CMPXCHG16B"
 glibc_levels() { # prints "label mask" lines for levels below what the CPU has
   [ "$ARCH" = x86_64 ] || return 0
+  [ $CROSS = 0 ] || return 0
   local f
   f=$(grep -m1 '^flags' /proc/cpuinfo)
   if [[ $f == *avx512bw* && $f == *avx512vl* ]]; then echo "glibc-v3 $NO_V4"; fi
@@ -36,21 +37,55 @@ glibc_levels() { # prints "label mask" lines for levels below what the CPU has
   echo "glibc-v1 $NO_V2"
 }
 
+# A masked pass exposes only its glibc label. Keep a user -i filter from
+# overriding it and repeating unrelated implementations under the mask.
+select_passes() {
+  local selected=all arg level mask levels
+  while (( $# )); do
+    case $1 in
+      -i) shift; selected=${1:?missing implementation list} ;;
+      -i*) selected=${1#-i} ;;
+    esac
+    shift
+  done
+  MAIN_PASS=0
+  LEVELS=()
+  local -a names
+  IFS=, read -ra names <<<"$selected"
+  for arg in "${names[@]}"; do
+    case "$arg" in glibc-v[123]) ;; *) MAIN_PASS=1 ;; esac
+  done
+  levels=$(glibc_levels)
+  while read -r level mask; do
+    if [[ -n $level && ( $selected = all || ,$selected, = *,"$level",* ) ]]; then
+      LEVELS+=("$level $mask")
+    fi
+  done <<<"$levels"
+  if (( !MAIN_PASS && !${#LEVELS[@]} )); then
+    echo "no matching glibc levels: $selected" >&2
+    exit 2
+  fi
+}
+
 record_env() {
   {
     echo "date: $(date -Is)"
-    echo "host: $(hostname -s)  arch: $ARCH  cross: $CROSS"
+    echo "arch: $ARCH"
+    echo "cross: $CROSS"
     echo "kernel: $(uname -r)"
     grep -m1 -E 'model name|CPU part' /proc/cpuinfo
     echo "cpu model (pinned): $(lscpu -e=CPU,MODELNAME 2>/dev/null | awk -v c="${CPU:-0}" '$1 == c { $1 = ""; print substr($0, 2) }')"
     lscpu | grep -E '^(L1d|L2|L3)' || true
-    echo "governor: $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null)"
+    echo "governor: $(cat /sys/devices/system/cpu/cpu${CPU:-0}/cpufreq/scaling_governor 2>/dev/null)"
     echo "boost: $(cat /sys/devices/system/cpu/cpufreq/boost 2>/dev/null)"
     echo "thp: $(cat /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null)"
     echo "glibc: $(ldd --version 2>/dev/null | head -1)"
     echo "clang: $(tail -n1 "$B/toolchain.txt" 2>/dev/null) (libs), $(sed -n 's/^CLANG=//p' "$B/harness-cc.txt" 2>/dev/null) (harness)"
     [ -f "$B/versions.txt" ] && sed 's/^/libs /' "$B/versions.txt"
     echo "pin: ${CPU:-} threads cpus: ${THREAD_CPUS:-}"
+    sed -n 's/^VARIANT([^,]*, \([^,]*\), "\(.*\)")/target \1: \2/p' "$B/variants.h" | sort -u
+    (cd "$B" && sha256sum bench check)
+    LC_ALL=C sha256sum src/*.[ch] src/wrap/* distributions/*.csv | sha256sum | sed 's/  -$/  sources/'
     "$B/bench" --list 2>/dev/null
   } > "$OUT/env.txt"
 }

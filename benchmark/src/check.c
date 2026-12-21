@@ -5,12 +5,13 @@
 // Buffers are bracketed by PROT_NONE pages to catch over-reads and over-writes.
 //
 // Test kinds:
-//   REQ   behavior required by ISO C (C11/C23)
+//   REQ   ISO C behavior or the bcmp zero/nonzero contract
 //   INFO  behavior beyond the standard that real code relies on
 //         (memcpy with dst==src, n==0 with NULL, memcmp stopping early, ...)
 #define _GNU_SOURCE
 #include "impls.h"
 
+#include <errno.h>
 #include <getopt.h>
 #include <limits.h>
 #include <signal.h>
@@ -47,9 +48,25 @@ static region_t region(size_t len) {
     perror("mmap");
     _exit(3);
   }
-  mprotect(b, PAGE, PROT_NONE);
-  mprotect(b + PAGE + L, PAGE, PROT_NONE);
+  if (mprotect(b, PAGE, PROT_NONE) || mprotect(b + PAGE + L, PAGE, PROT_NONE)) {
+    perror("mprotect guard");
+    _exit(3);
+  }
   return (region_t){b + PAGE, b + PAGE + L};
+}
+
+static void protect_source(region_t r) {
+  if (mprotect(r.lo, (size_t)(r.hi - r.lo), PROT_READ)) {
+    perror("mprotect source");
+    _exit(3);
+  }
+}
+
+static void release_region(region_t r) {
+  if (munmap(r.lo - PAGE, (size_t)(r.hi - r.lo) + 2 * PAGE)) {
+    perror("munmap");
+    _exit(3);
+  }
 }
 
 static uint64_t rng_state = 0x9E3779B97F4A7C15ull;
@@ -152,6 +169,7 @@ static void push(cases_t *c, size_t n, int a, int b) {
   if (c->len == c->cap) {
     c->cap = c->cap ? c->cap * 2 : 4096;
     c->v = realloc(c->v, c->cap * sizeof(case_t));
+    if (!c->v) { perror("realloc"); _exit(3); }
   }
   c->v[c->len++] = (case_t){n, a, b};
 }
@@ -219,6 +237,7 @@ static void t_copy(const void *fp, int large) {
   size_t maxn = cases_max_n(&c);
   region_t S = region(maxn + 256), D = region(maxn + 256);
   fill_rand(S.lo, maxn + 256);
+  protect_source(S);
   for (size_t i = 0; i < c.len; i++) {
     size_t n = c.v[i].n;
     unsigned char *s = S.lo + 64 + c.v[i].b, *d = D.lo + 64 + c.v[i].a;
@@ -244,6 +263,7 @@ static void t_copy_guard(const void *fp, int at_end) {
   size_t maxn = cases_max_n(&c);
   region_t S = region(maxn + 128), D = region(maxn + 128);
   fill_rand(S.lo, maxn + 128);
+  protect_source(S);
   for (size_t i = 0; i < c.len; i++) {
     size_t n = c.v[i].n;
     // mode 0: both at the guard; 1: only src; 2: only dst.
@@ -439,6 +459,7 @@ static void t_cmp_equal(const void *fp) {
   size_t maxn = cases_max_n(&c);
   region_t A = region(maxn + 128), B = region(maxn + 128);
   fill_rand(A.lo, maxn + 128);
+  protect_source(A);
   for (size_t i = 0; i < c.len; i++) {
     size_t n = c.v[i].n;
     unsigned char *a = A.lo + c.v[i].a, *b = B.lo + c.v[i].b;
@@ -471,6 +492,7 @@ static void t_cmp_diff(const void *fp) {
   size_t maxn = cases_max_n(&c);
   region_t A = region(maxn + 128), B = region(maxn + 128);
   size_t *pos = malloc((small_all() + 32) * sizeof *pos);
+  if (!pos) { perror("malloc"); _exit(3); }
   int last_n = -1;
   for (size_t i = 0; i < c.len; i++) {
     size_t n = c.v[i].n;
@@ -569,8 +591,10 @@ static void t_cmp_large(const void *fp) {
     unsigned char *a = A.lo + 3, *b = B.lo + 1;
     fill_rand(a, n);
     copy(b, a, n);
+    protect_source(A);
     AT(n, 0, 0, 0);
     CHECK(f(a, b, n) == 0, "n=%zu: equal returned nonzero", n);
+    CHECK(f(b, a, n) == 0, "n=%zu: equal returned nonzero in reverse order", n);
     size_t ps[] = {n - 1, n / 2 + 1, n - 4097};
     for (int k = 0; k < 3; k++) {
       size_t p = ps[k];
@@ -581,7 +605,8 @@ static void t_cmp_large(const void *fp) {
       CHECK(same_sign(r, (int)a[p] - (int)b[p]), "n=%zu diff@%zu: got %d", n, p, r);
       b[p] = s;
     }
-    munmap(A.lo - PAGE, 0); // regions are leaked; process exits after the test
+    release_region(A);
+    release_region(B);
   }
 }
 
@@ -636,6 +661,7 @@ static void t_chr_find(const void *fp, int mode) { // 0 find, 1 not found
   size_t maxn = cases_max_n(&c);
   region_t R = region(maxn + 128);
   size_t *pos = malloc((small_all() + 32) * sizeof *pos);
+  if (!pos) { perror("malloc"); _exit(3); }
   for (size_t i = 0; i < c.len; i++) {
     size_t n = c.v[i].n;
     unsigned char *s = R.lo + c.v[i].a;
@@ -645,7 +671,7 @@ static void t_chr_find(const void *fp, int mode) { // 0 find, 1 not found
       s[n] = (unsigned char)cv; // just past the end: must not be found
       AT(n, c.v[i].a, cv, -1);
       void *r = f(s, cv, n);
-      CHECK(r == NULL, "n=%zu a=%d c=%#x absent: returned s+%td", n, c.v[i].a, cv, (unsigned char *)r - s);
+      CHECK(r == NULL, "n=%zu a=%d c=%#x absent: returned %p", n, c.v[i].a, cv, r);
       continue;
     }
     int np;
@@ -662,8 +688,7 @@ static void t_chr_find(const void *fp, int mode) { // 0 find, 1 not found
       s[p] = (unsigned char)cv;
       AT(n, c.v[i].a, cv, p);
       void *r = f(s, cv, n);
-      CHECK(r == s + p, "n=%zu a=%d c=%#x @%zu: returned %s%td", n, c.v[i].a, cv, p,
-            r ? "s+" : "NULL ", r ? (unsigned char *)r - s : 0);
+      CHECK(r == s + p, "n=%zu a=%d c=%#x @%zu: returned %p", n, c.v[i].a, cv, p, r);
       s[p] = (unsigned char)(cv ^ 0x5a);
     }
   }
@@ -683,7 +708,7 @@ static void t_chr_first(const void *fp) {
       for (size_t q = p; q < n; q += 1 + (q % 7)) s[q] = (unsigned char)cv;
       AT(n, p, cv, 0);
       void *r = f(s, cv, n);
-      CHECK(r == s + p, "n=%zu c=%#x first@%zu: returned s+%td", n, cv, p, (unsigned char *)r - s);
+      CHECK(r == s + p, "n=%zu c=%#x first@%zu: returned %p", n, cv, p, r);
     }
 }
 
@@ -695,16 +720,14 @@ static void t_chr_convert(const void *fp) {
     for (int k = 0; k < N_CHR_VALS; k++) {
       unsigned char v = (unsigned char)CHR_VALS[k];
       int args[] = {0x100 | v, (int)v - 256, INT_MIN | v, 0x7fffff00 | v};
-      size_t p = (n * 31 + (size_t)k) % n;
+      size_t p = (n - 1) * (size_t)k / (N_CHR_VALS - 1);
       unsigned char *s = R.lo + (n % 64);
       fill_rand_not(s, n, v);
-      // a decoy equal to the low byte of the *other* plausible truncation
       s[p] = v;
       for (int a = 0; a < 4; a++) {
         AT(n, args[a], p, 0);
         void *r = f(s, args[a], n);
-        CHECK(r == s + p, "c=%#x (byte %02x) n=%zu @%zu: returned %s%td", args[a], v, n, p,
-              r ? "s+" : "NULL ", r ? (unsigned char *)r - s : 0);
+        CHECK(r == s + p, "c=%#x (byte %02x) n=%zu @%zu: returned %p", args[a], v, n, p, r);
       }
     }
 }
@@ -726,14 +749,13 @@ static void t_chr_swar(const void *fp) {
         }
         AT(n, a, c, -1);
         void *r = f(s, c, n);
-        CHECK(r == NULL, "c=%02x n=%zu a=%d neighbours only: returned s+%td", c, n, a, (unsigned char *)r - s);
-        size_t p = (n * 13) % n;
+        CHECK(r == NULL, "c=%02x n=%zu a=%d neighbours only: returned %p", c, n, a, r);
+        size_t p = (n - 1) * (size_t)a / 15;
         unsigned char sv = s[p];
         s[p] = c;
         AT(n, a, c, p);
         r = f(s, c, n);
-        CHECK(r == s + p, "c=%02x n=%zu a=%d @%zu among neighbours: returned %s%td", c, n, a, p,
-              r ? "s+" : "NULL ", r ? (unsigned char *)r - s : 0);
+        CHECK(r == s + p, "c=%02x n=%zu a=%d @%zu among neighbours: returned %p", c, n, a, p, r);
         s[p] = sv;
       }
   }
@@ -749,7 +771,7 @@ static void t_chr_guard(const void *fp, int at_end) {
     fill_rand_not(s, n, 0x5a);
     AT(n, 0, 0, -1);
     void *r = f(s, 0x5a, n);
-    CHECK(r == NULL, "n=%zu absent: returned s+%td", n, (unsigned char *)r - s);
+    CHECK(r == NULL, "n=%zu absent: returned %p", n, r);
     if (!n) continue;
     size_t p = at_end ? n - 1 : 0;
     s[p] = 0x5a;
@@ -778,8 +800,8 @@ static void t_chr_beyond(const void *fp) {
       for (int k = 0; k < 5; k++) {
         AT(ns[k], p, tails[t], k);
         void *r = f(s, 0x5a, ns[k]);
-        CHECK(r == s + p, "match@%zu, %d bytes before guard, n=%#zx: returned %s%td", p, tails[t],
-              ns[k], r ? "s+" : "NULL ", r ? (unsigned char *)r - s : 0);
+        CHECK(r == s + p, "match@%zu, %d bytes before guard, n=%#zx: returned %p", p, tails[t],
+              ns[k], r);
       }
     }
 }
@@ -798,8 +820,9 @@ static void t_chr_large(const void *fp) {
     s[n] = 0x5a;
     AT(n, 0, 0, -1);
     void *r = f(s, 0x5a, n);
-    CHECK(r == NULL, "n=%zu absent: returned s+%td", n, (unsigned char *)r - s);
+    CHECK(r == NULL, "n=%zu absent: returned %p", n, r);
     s[n - 1] = 0x5a;
+    if (n <= (1ull << 32)) protect_source(R);
     AT(n, 0, 0, n - 1);
     r = f(s, 0x5a, n);
     CHECK(r == s + n - 1, "n=%zu match at end: wrong result", n);
@@ -807,10 +830,12 @@ static void t_chr_large(const void *fp) {
     if (n > (1ull << 32)) {
       s[n - 1] = 0;
       s[(1ull << 32) + 1] = 0x5a;
+      protect_source(R);
       AT(n, 0, 0, (1ull << 32) + 1);
       r = f(s, 0x5a, n);
       CHECK(r == s + (1ull << 32) + 1, "n=%zu match at 4G+1: wrong result", n);
     }
+    release_region(R);
   }
 }
 
@@ -876,9 +901,11 @@ static void t_len_large(const void *fp) {
     unsigned char *s = R.lo + 3;
     fill_rand_not(s, n, 0);
     s[n] = 0;
+    protect_source(R);
     AT(n, 0, 0, 0);
     size_t r = f((const char *)s);
     CHECK(r == n, "len=%zu: returned %zu", n, r);
+    release_region(R);
   }
 }
 
@@ -939,7 +966,7 @@ typedef struct {
 } test_t;
 
 #define COPY_TESTS(F)                                                                        \
-  {F, "copy", REQ, t_copy_basic, "sizes 0..1100 x all src/dst alignments, sparse to 4M"},     \
+  {F, "copy", REQ, t_copy_basic, "all alignment pairs to 160, sampled to 4M"},               \
   {F, "copy-large", REQ, t_copy_large, "32M..300M (non-temporal paths), --huge: >4G"},        \
   {F, "guard-end", REQ, t_copy_guard_end, "src/dst ending at a PROT_NONE page"},              \
   {F, "guard-start", REQ, t_copy_guard_start, "src/dst starting right after a PROT_NONE page"}
@@ -960,8 +987,8 @@ static const test_t tests[] = {
     {F_MEMSET, "guard-start", REQ, t_set_guard_start, "dst starting after a PROT_NONE page"},
     {F_MEMSET, "null-n0", INFO, t_set_null0, "NULL with n=0 (defined in C2y)"},
 #define CMP_TESTS(F)                                                                    \
-  {F, "equal", REQ, t_cmp_equal, "equal buffers, all alignment pairs"},                  \
-  {F, "diff", REQ, t_cmp_diff, "one difference at every position, unsigned compare"},    \
+  {F, "equal", REQ, t_cmp_equal, "equal buffers, all alignment pairs to 160"},                  \
+  {F, "diff", REQ, t_cmp_diff, "one difference, all positions to 160"},    \
   {F, "first-diff", REQ, t_cmp_first, "first difference decides"},                      \
   {F, "guard-end", REQ, t_cmp_guard_end, "buffers ending at a PROT_NONE page"},         \
   {F, "guard-start", REQ, t_cmp_guard_start, "buffers starting after a PROT_NONE page"}, \
@@ -971,7 +998,7 @@ static const test_t tests[] = {
     CMP_TESTS(F_MEMCMP),
     {F_MEMCMP, "byte-diff", INFO, t_cmp_bytediff, "returns the byte difference, not just the sign"},
     CMP_TESTS(F_BCMP),
-    {F_MEMCHR, "find", REQ, t_chr_basic, "match at every position x alignments"},
+    {F_MEMCHR, "find", REQ, t_chr_basic, "every position and alignment to 64, then sampled"},
     {F_MEMCHR, "absent", REQ, t_chr_absent, "no match (with c just past the end)"},
     {F_MEMCHR, "first-match", REQ, t_chr_first, "returns the first of several matches"},
     {F_MEMCHR, "c-convert", REQ, t_chr_convert, "c is converted to unsigned char"},
@@ -1001,6 +1028,7 @@ typedef struct {
   int fd;
   progress_t *prog;
   double t0, secs;
+  int signal;
   char status[16];
   long checks, fails;
   char detail[512];
@@ -1024,7 +1052,7 @@ static void run_child(job_t *j) {
   t->fn(impl_func(im, t->func));
   char buf[600];
   int len = snprintf(buf, sizeof buf, "%ld %ld %s", checks, fails, first_fail);
-  if (write(j->fd, buf, (size_t)len) < 0) _exit(4);
+  if (len < 0 || (size_t)len >= sizeof buf || write(j->fd, buf, (size_t)len) != len) _exit(4);
   _exit(0);
 }
 
@@ -1035,13 +1063,18 @@ static void finish(job_t *j, int st) {
   j->secs = now() - j->t0;
   if (WIFEXITED(st) && WEXITSTATUS(st) == 0 && got > 0) {
     int off = 0;
-    sscanf(buf, "%ld %ld %n", &j->checks, &j->fails, &off);
-    snprintf(j->detail, sizeof j->detail, "%s", buf + off);
-    snprintf(j->status, sizeof j->status, "%s", j->fails ? "FAIL" : "ok");
+    if (sscanf(buf, "%ld %ld %n", &j->checks, &j->fails, &off) != 2) {
+      snprintf(j->status, sizeof j->status, "ERROR");
+      snprintf(j->detail, sizeof j->detail, "invalid checker result");
+    } else {
+      snprintf(j->detail, sizeof j->detail, "%s", buf + off);
+      snprintf(j->status, sizeof j->status, "%s", j->fails ? "FAIL" : j->checks ? "ok" : "SKIP");
+    }
   } else {
     const progress_t *p = j->prog;
-    int sig = WIFSIGNALED(st) ? WTERMSIG(st) : 0;
-    snprintf(j->status, sizeof j->status, "%s", sig == SIGALRM ? "TIMEOUT" : "CRASH");
+    int sig = j->signal = WIFSIGNALED(st) ? WTERMSIG(st) : 0;
+    const char *status = sig == SIGALRM ? "TIMEOUT" : !sig || sig == SIGKILL ? "ERROR" : "CRASH";
+    snprintf(j->status, sizeof j->status, "%s", status);
     snprintf(j->detail, sizeof j->detail, "%s during n=%ld a=%ld b=%ld x=%ld",
              sig ? strsignal(sig) : "exit", p->n, p->a, p->b, p->x);
   }
@@ -1057,23 +1090,69 @@ static void csv_field(FILE *f, const char *s) {
   fputc('"', f);
 }
 
+// Each planted defect has a specific witness. Run the same tests on the reference.
+static const char *selftest_expected(const impl_t *im, const test_t *test) {
+  static const char *const witness[F_COUNT] = {
+      "copy", "overlap", "c-convert", "diff", "diff", "c-convert", "guard-end"};
+  if (test->kind != REQ || strcmp(test->name, witness[test->func])) return NULL;
+  if (!strcmp(im->name, "ref")) return "ok";
+  if (!strcmp(im->name, "buggy-write") || test->func == F_STRLEN) return "CRASH";
+  return "FAIL";
+}
+
+static int check_selftest(const job_t *all, int nj) {
+  int failed = nj != 2 * F_COUNT + 1;
+  for (int k = 0; k < nj; k++) {
+    const job_t *j = &all[k];
+    const test_t *test = &tests[j->test];
+    const impl_t *im = &impls[j->impl];
+    const char *want = selftest_expected(im, test);
+    if (strcmp(j->status, want) ||
+        (!strcmp(want, "CRASH") && j->signal != SIGSEGV && j->signal != SIGBUS)) {
+      fprintf(stderr, "selftest: %s %s %s expected %s, got %s (%s)\n", im->name,
+              func_names[test->func], test->name, want, j->status, j->detail);
+      failed = 1;
+    }
+  }
+  printf("selftest %s\n", failed ? "FAILED" : "passed: every planted bug detected");
+  return failed;
+}
+
+// A large overlap test touches up to 1.2 GiB across its two mappings.
+static int default_jobs(void) {
+  long cpus = sysconf(_SC_NPROCESSORS_ONLN);
+  long pages = sysconf(_SC_AVPHYS_PAGES);
+  if (cpus < 1 || pages < 1) return 1;
+  unsigned long long bytes = (unsigned long long)pages * PAGE;
+  FILE *limit = fopen("/sys/fs/cgroup/memory.max", "r");
+  if (limit) {
+    unsigned long long max;
+    if (fscanf(limit, "%llu", &max) == 1 && max < bytes) bytes = max;
+    fclose(limit);
+  }
+  unsigned long long per_job = huge ? 10ull << 30 : 1536ull << 20;
+  unsigned long long jobs = bytes / per_job;
+  if (jobs < 1) return 1;
+  return jobs < (unsigned long long)cpus ? (int)jobs : (int)cpus;
+}
+
 static void usage(void) {
   fprintf(stderr,
           "usage: check [-i impl,..] [-f func,..] [-t test,..] [-j jobs] [-o out.csv]\n"
-          "             [--quick] [--huge] [--timeout s] [--list]\n");
+          "             [--quick] [--huge] [--timeout s] [--list] [--selftest]\n");
   exit(2);
 }
 
 int main(int argc, char **argv) {
   const char *isel = NULL, *fsel = NULL, *tsel = NULL, *csv = NULL;
-  int jobs = (int)sysconf(_SC_NPROCESSORS_ONLN), list = 0, selftest = 0;
+  int jobs = 0, list = 0, selftest = 0;
   static const struct option lo[] = {{"quick", 0, 0, 'q'}, {"huge", 0, 0, 'H'},
                                      {"timeout", 1, 0, 'T'}, {"list", 0, 0, 'l'}, {"selftest", 0, 0, 's'}, {0}};
   for (int o; (o = getopt_long(argc, argv, "i:f:t:j:o:", lo, NULL)) != -1;) switch (o) {
     case 'i': isel = optarg; break;
     case 'f': fsel = optarg; break;
     case 't': tsel = optarg; break;
-    case 'j': jobs = atoi(optarg); break;
+    case 'j': jobs = atoi(optarg); if (jobs < 1) usage(); break;
     case 'o': csv = optarg; break;
     case 'q': quick = 1; break;
     case 'H': huge = 1; break;
@@ -1082,13 +1161,15 @@ int main(int argc, char **argv) {
     case 's': selftest = 1; break;
     default: usage();
     }
+  if (timeout_s < 1 || optind != argc) usage();
   if (selftest) {
+    if (isel || fsel || tsel || huge || list) usage();
     setenv("CHECK_SELFTEST", "1", 1);
-    isel = "buggy";
+    isel = "buggy,buggy-write,ref";
     quick = 1;
   }
-  if (huge) jobs = jobs > 4 ? 4 : jobs; // each >4G test maps ~8-12 GiB
   PAGE = (size_t)sysconf(_SC_PAGESIZE);
+  if (!jobs) jobs = default_jobs();
   impls_init();
   struct utsname u;
   uname(&u);
@@ -1108,27 +1189,33 @@ int main(int argc, char **argv) {
   }
 
   job_t *all = calloc((size_t)n_impls * N_TESTS, sizeof *all);
+  if (!all) { perror("calloc"); return 2; }
   int nj = 0;
   for (int i = 0; i < n_impls; i++) {
     if (!name_selected(isel, impls[i].name) || !impl_usable(&impls[i])) continue;
     for (int t = 0; t < N_TESTS; t++) {
       if (!name_selected(fsel, func_names[tests[t].func]) || !name_selected(tsel, tests[t].name)) continue;
       if (!impl_func(&impls[i], tests[t].func)) continue;
+      if (selftest && !selftest_expected(&impls[i], &tests[t])) continue;
       all[nj++] = (job_t){.impl = i, .test = t};
     }
   }
-  // Longest jobs (large sizes) first so the pool drains evenly.
+  if (jobs > nj) jobs = nj;
+  if (!nj) { fprintf(stderr, "no matching checks\n"); return 2; }
   fflush(stdout);
   int next = 0, running = 0, done = 0;
   job_t **slot = calloc((size_t)jobs, sizeof *slot);
+  if (!slot) { perror("calloc"); return 2; }
   while (done < nj) {
     while (running < jobs && next < nj) {
       job_t *j = &all[next++];
       int pfd[2];
-      if (pipe(pfd)) { perror("pipe"); return 1; }
+      if (pipe(pfd)) { perror("pipe"); return 2; }
       j->prog = mmap(NULL, sizeof(progress_t), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+      if (j->prog == MAP_FAILED) { perror("mmap"); return 2; }
       j->t0 = now();
       j->pid = fork();
+      if (j->pid < 0) { perror("fork"); return 2; }
       if (j->pid == 0) {
         close(pfd[0]);
         j->fd = pfd[1];
@@ -1141,7 +1228,9 @@ int main(int argc, char **argv) {
       running++;
     }
     int st;
-    pid_t pid = wait(&st);
+    pid_t pid;
+    do { pid = wait(&st); } while (pid < 0 && errno == EINTR);
+    if (pid < 0) { perror("wait"); return 2; }
     for (int s = 0; s < jobs; s++)
       if (slot[s] && slot[s]->pid == pid) {
         job_t *j = slot[s];
@@ -1149,16 +1238,22 @@ int main(int argc, char **argv) {
         slot[s] = NULL;
         running--, done++;
         const test_t *t = &tests[j->test];
-        if (strcmp(j->status, "ok"))
+        if (!selftest && strcmp(j->status, "ok") && strcmp(j->status, "SKIP"))
           fprintf(stderr, "%-11s %-8s %-13s %-4s %-7s %s\n", impls[j->impl].name,
                   func_names[t->func], t->name, t->kind == REQ ? "REQ" : "INFO", j->status, j->detail);
         break;
       }
   }
 
+  int ran = 0, errors = 0;
+  for (int k = 0; k < nj; k++) {
+    ran |= strcmp(all[k].status, "SKIP") != 0;
+    errors |= !strcmp(all[k].status, "ERROR") || !strcmp(all[k].status, "TIMEOUT");
+  }
+  if (!ran) { fprintf(stderr, "all matching checks skipped\n"); return 2; }
   if (csv) {
     FILE *f = fopen(csv, "w");
-    if (!f) { perror(csv); return 1; }
+    if (!f) { perror(csv); return 2; }
     fprintf(f, "arch,impl,func,test,kind,status,checks,fails,seconds,detail\n");
     for (int k = 0; k < nj; k++) {
       job_t *j = &all[k];
@@ -1169,17 +1264,20 @@ int main(int argc, char **argv) {
       csv_field(f, j->detail);
       fputc('\n', f);
     }
-    fclose(f);
+    if (fclose(f)) { perror(csv); return 2; }
   }
 
+  if (selftest) return check_selftest(all, nj);
+  if (errors) return 2;
+
   // Summary: impl x func; REQ problems listed by test name, INFO results as +/-.
-  printf("\n%s  (%s)%s\n\nREQUIRED behavior (ISO C):\n%-12s", u.machine, u.release,
+  printf("\n%s  (%s)%s\n\nREQUIRED behavior (ISO C and bcmp):\n%-12s", u.machine, u.release,
          quick ? "  [quick]" : "", "");
   for (int f = 0; f < F_COUNT; f++) printf(" %-10s", func_names[f]);
   printf("\n");
   int bad = 0;
   for (int i = 0; i < n_impls; i++) {
-    int any = 0;
+    int any = 0, skipped[F_COUNT] = {0};
     char line[F_COUNT][256] = {{0}};
     for (int k = 0; k < nj; k++) {
       job_t *j = &all[k];
@@ -1187,6 +1285,7 @@ int main(int argc, char **argv) {
       const test_t *t = &tests[j->test];
       if (t->kind != REQ) continue;
       any = 1;
+      if (!strcmp(j->status, "SKIP")) { skipped[t->func] = 1; continue; }
       if (!line[t->func][0]) snprintf(line[t->func], 256, "ok");
       if (strcmp(j->status, "ok")) {
         bad = 1;
@@ -1198,7 +1297,12 @@ int main(int argc, char **argv) {
     }
     if (!any) continue;
     printf("%-12s", impls[i].name);
-    for (int f = 0; f < F_COUNT; f++) printf(" %-10s", line[f][0] ? line[f] : "-");
+    for (int f = 0; f < F_COUNT; f++) {
+      const char *label = line[f][0] ? line[f] : "-";
+      if (skipped[f] && !line[f][0]) label = "skipped";
+      if (skipped[f] && !strcmp(label, "ok")) label = "partial";
+      printf(" %-10s", label);
+    }
     printf("\n");
   }
   printf("\nBEYOND-STANDARD behavior (+ = holds, - = does not, ! = crashed):\n%-12s", "");
@@ -1219,22 +1323,11 @@ int main(int argc, char **argv) {
       const char *v = "";
       for (int k = 0; k < nj; k++)
         if (all[k].impl == i && all[k].test == t)
-          v = !strcmp(all[k].status, "ok") ? "+" : !strcmp(all[k].status, "FAIL") ? "-" : "!";
+          v = !strcmp(all[k].status, "SKIP") ? "skip" : !strcmp(all[k].status, "ok") ? "+" : !strcmp(all[k].status, "FAIL") ? "-" : "!";
       printf(" %-17s", v);
     }
     printf("\n");
   }
   printf("\nlegend: test! = crashed/timed out; details on stderr%s\n", csv ? " and in the CSV" : "");
-  if (selftest) {
-    int missed = 0;
-    for (int f = 0; f < F_COUNT; f++) {
-      int caught = 0;
-      for (int k = 0; k < nj; k++)
-        caught |= tests[all[k].test].func == f && tests[all[k].test].kind == REQ && strcmp(all[k].status, "ok");
-      if (!caught) printf("SELFTEST: bug in buggy_%s was NOT detected\n", func_names[f]), missed = 1;
-    }
-    printf("selftest %s\n", missed ? "FAILED" : "passed: every planted bug detected");
-    return missed;
-  }
   return bad;
 }
