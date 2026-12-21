@@ -1,10 +1,5 @@
 # libcBench
 
-**[See the results](https://pastila.nl/?cafebabe/24dfdad22b9896ca6b3c62b68ad694d4.html.gz#RDvUOxdcLA+isCTLtzcvSg==)** (the page as of 2026-12-08, hosted on pastila.nl)
-
-The checked-in measurements and the hosted snapshot predate the checker, Arm Bionic
-dispatch and aggregate bandwidth fixes. They are historical results pending new runs.
-
 How fast, and how correct, are `memcpy`, `memmove`, `memset`, `memcmp`, `bcmp`, `memchr` and
 `strlen` in different C libraries?
 
@@ -13,8 +8,15 @@ optimized-routines, StringZilla and a few standalone implementations, each built
 every ISA level, on x86_64 and aarch64 machines. It also tests every implementation against
 the edge cases of the C standard.
 
-Open `index.html` for an interactive comparison adapted from
+Open `index.html` locally with `data.generated.js` in the same directory
+for an interactive comparison adapted from
 [ClickBench](https://github.com/ClickHouse/ClickBench).
+
+The [2026-12-21 results](results/) cover six Linux systems. The Arm runs used
+Cortex-A76, Apple M1 performance cores, Neoverse-N1 and Neoverse-V2. The x86-64
+runs used Ryzen 9 9950X3D and Xeon 6975P-C. The Neoverse-V2 and Xeon runs used
+EC2 instances. Cycle and instruction counts were unavailable on Neoverse-N1
+and Xeon.
 
 ## What is compared
 
@@ -132,7 +134,8 @@ FreeBSD archives, including cached downloads. Use a fresh checkout when migratin
 from older builds, or move old `deps/` and `build/` aside. `LLVM_PROJECT` and
 `FREEBSD_SYSROOT` explicitly select trusted local sources or libraries.
 `CH_REV` takes a full ClickHouse commit ID. Different compilers, revisions or
-target flags can change the machine code. New records include the date, kernel, glibc, library and harness compiler
+target flags can change the machine code.
+Each record includes the date, kernel, glibc, library and harness compiler
 versions, library revisions, target flags, CPU selection, thread counts, timing
 settings, and SHA-256 digests of the binaries and benchmark inputs. The record
 omits the hostname.
