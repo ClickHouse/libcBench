@@ -66,6 +66,7 @@ extern size_t bionic___x86_data_cache_size, bionic___x86_data_cache_size_half,
 
 static int has_avx2(void) { return __builtin_cpu_supports("avx2"); }
 void *cosmo_memcpy_jart(void *, const void *, size_t);
+DECL_STD(pg83_str)
 #endif
 
 #if defined(__aarch64__)
@@ -143,6 +144,7 @@ impl_t impls[] = {
     {"bionic-sse2", "bionic x86_64, sse2 memset", NULL, NULL, NULL, bionic_memset_generic, NULL,
      NULL, NULL, NULL},
     {"cosmo", "Cosmopolitan libc memcpy (jart)", NULL, cosmo_memcpy_jart},
+    {"pg83/str", "pg83/str x86_64 runtime dispatch", NULL, STD(pg83_str)},
     {"rep", "rep movsb/stosb", NULL, rep_memcpy, rep_memmove, rep_memset, NULL, NULL, NULL, NULL},
 #elif defined(__aarch64__)
     {"aor", "ARM optimized-routines generic", NULL, aor___memcpy_aarch64,

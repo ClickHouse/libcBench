@@ -22,6 +22,9 @@ A record is one JSON object:
             dup:     bench -> implementation whose machine code is byte-identical; the
                      numbers are that implementation's, it was not measured again
             variant: bench -> the internal function glibc dispatched to
+            measurement (optional): metadata from a separate run of this
+                     implementation on the same CPU model and test points.
+                     Use its library versions and digests for these rows.
   points    what was measured:
             {"bench", "mode": "sweep", "threads", "align", "size"}   fixed size per call
             {"bench", "mode": "dist", "threads", "dist", "window"}   random sizes
