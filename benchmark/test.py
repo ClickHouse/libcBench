@@ -61,6 +61,11 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual({r["impl"] for r in rows}, {"folly"})
         self.assertCountEqual([r["bench"] for r in rows],
                               ["memcpy", "memmove", "memmove-fwd", "memmove-bwd", "memset", "memset0"])
+        if os.uname().machine == "aarch64":
+            # A static pointer to a PLT stub shows up as a weak function instead of an IFUNC.
+            symbols = subprocess.check_output(["nm", "--defined-only", BUILD / "bench"], text=True)
+            for func in ("memcpy", "memmove", "memset"):
+                self.assertRegex(symbols, rf"(?m)^[0-9a-f]+ i folly_{func}$")
 
     @unittest.skipUnless(shutil.which("clang"), "requires clang")
     def test_selftest_rejects_setup_failure(self):

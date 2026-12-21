@@ -21,11 +21,14 @@ fi
 CFLAGS="$TARGET -O2 -g -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I$B -Isrc"
 # The reference loops and the planted bugs must stay loops; the checker must not call the libc under test.
 NO_VEC="-fno-builtin -fno-vectorize -fno-slp-vectorize"
+# Load Folly's Arm IFUNC addresses through the GOT so we time the selected routines directly.
+IMPL_FLAGS=
+if [ "$ARCH" = aarch64 ]; then IMPL_FLAGS=-fPIC; fi
 
 set -x
 $CLANG $CFLAGS $NO_VEC      -c src/buggy.c  -o "$B/buggy.o"
 $CLANG $CFLAGS $NO_VEC      -c src/simple.c -o "$B/simple.o"
-$CLANG $CFLAGS              -c src/impls.c  -o "$B/impls.o"
+$CLANG $CFLAGS $IMPL_FLAGS  -c src/impls.c  -o "$B/impls.o"
 $CLANG $CFLAGS -fno-builtin -c src/check.c  -o "$B/check.o"
 $CLANG $CFLAGS              -c src/bench.c  -o "$B/bench.o"
 for bin in check bench; do

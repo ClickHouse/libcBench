@@ -169,7 +169,7 @@ impl_t impls[] = {
     {"aor-nt", "bionic Oryon non-temporal", NULL, aor___memcpy_aarch64_nt,
      aor___memmove_aarch64_nt, aor___memset_aarch64_nt, NULL, NULL, NULL, NULL},
     {"bionic", "bionic arm64 dispatch over AOR", .memcmp = aor___memcmp_aarch64},
-    {"folly", "Folly arm64 ifunc dispatch", NULL, folly_memcpy, folly_memmove, folly_memset},
+    {"folly", "Folly arm64 ifunc dispatch"},
 #endif
 };
 const int n_impls = sizeof(impls) / sizeof(impls[0]);
@@ -231,6 +231,14 @@ void impls_init(void) {
   for (int i = 0; i < n_impls; i++) {
     impl_t *im = &impls[i];
     if (label && *label && !strcmp(im->name, "glibc")) im->name = label;
+#if defined(__aarch64__)
+    else if (!strcmp(im->name, "folly")) {
+      // Static initializers would point at PLT stubs instead of the resolved IFUNC targets.
+      im->memcpy = folly_memcpy;
+      im->memmove = folly_memmove;
+      im->memset = folly_memset;
+    }
+#endif
     else if (!strcmp(im->name, "bionic")) {
       // Install the resolved targets directly so timed calls pay one indirect call.
 #if defined(__x86_64__)
