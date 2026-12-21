@@ -1,6 +1,9 @@
 # Third-party notices
 
-libcBench’s own material is under [CC BY-NC-SA 4.0](../../LICENSE).
+libcBench’s own material is under
+[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+The full text is in `LICENSE` at the root of the checkout or kit. In an SSH
+deployment this is the directory containing `remote.sh`.
 The works below retain their own licenses. Keep this directory with the source
 and with any compiled implementations you redistribute.
 
