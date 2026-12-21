@@ -2,6 +2,9 @@
 
 **[See the results](https://pastila.nl/?cafebabe/24dfdad22b9896ca6b3c62b68ad694d4.html.gz#RDvUOxdcLA+isCTLtzcvSg==)** (the page as of 2026-12-08, hosted on pastila.nl)
 
+The checked-in measurements and the hosted snapshot predate the checker, Arm Bionic
+dispatch and aggregate bandwidth fixes. They are historical results pending new runs.
+
 How fast, and how correct, are `memcpy`, `memmove`, `memset`, `memcmp`, `bcmp`, `memchr` and
 `strlen` in different C libraries?
 
@@ -10,8 +13,8 @@ optimized-routines, StringZilla and a few standalone implementations, each built
 every ISA level, on x86_64 and aarch64 machines. It also tests every implementation against
 the edge cases of the C standard.
 
-The results are an interactive page in the style of
-[ClickBench](https://github.com/ClickHouse/ClickBench): open `index.html`.
+Open `index.html` for an interactive comparison adapted from
+[ClickBench](https://github.com/ClickHouse/ClickBench).
 
 ## What is compared
 
@@ -38,11 +41,11 @@ An ISA level is a set of `-march` flags: `v1` – `v4` are the x86-64 microarchi
 
 ## How it is measured
 
-Every implementation is taken out of its library, its symbols are renamed to
-`<library>_<function>`, and all of them are linked into one binary. An object that still
+The harness uses the host’s glibc. For the other libraries, the build extracts the
+implementations, prefixes their symbols, and links them into one binary. An object that still
 refers to an outside symbol is refused, so nothing can silently fall back to the host's glibc.
 Every function is called through a function pointer, so that each library pays the same call
-overhead: no PLT, no inlining.
+overhead. The harness resolves Bionic’s Arm function pointers once at startup.
 
 The benchmark runs pinned to one core and reports nanoseconds per call and, where the kernel
 allows `perf_event_open`, core cycles and instructions per call. There are three kinds of
@@ -50,91 +53,97 @@ tests:
 
 - **Fixed size.** One size per measurement, from 0 bytes to 256 MiB, with aligned and
   misaligned buffers. `memmove` is measured on disjoint buffers and on buffers that overlap
-  forward and backward; `memset` with a non-zero byte and with zero; `memcmp` and `bcmp` on
-  equal buffers; `memchr` with the match at the end.
+  forward and backward. `memset` uses both a non-zero byte and zero. `memcmp` and
+  `bcmp` compare equal buffers. `memchr` finds a match at the end.
 - **Random sizes.** The size of each call is drawn from a distribution, so that the branch
-  predictor cannot learn it: the distributions that Google recorded in its fleet (they are
-  shipped with llvm-libc), and synthetic uniform and log-uniform ones. Calls land at random
-  offsets inside a window of 32 KiB, 1 MiB or 64 MiB, roughly the L1 cache, the L2 cache and
-  main memory.
+  predictor sees a mix of sizes. Each thread repeats its own deterministic 8,192-call
+  sequence, drawn from a Google fleet distribution shipped with llvm-libc or a synthetic
+  uniform or log-uniform distribution. Calls land at random offsets inside a 32 KiB, 1 MiB
+  or 64 MiB address window. The actual cache footprint depends on the sampled accesses.
+  A window smaller than the distribution’s largest size is skipped.
 - **Threads.** The same work on several pinned threads at once, each with its own buffers.
   An implementation that wins on one thread often stops mattering once the memory bus is
-  saturated.
+  saturated. Time per call is averaged across workers. Hardware counters sample
+  worker zero. Aggregate GB/s divides the sum of all workers’ bytes by elapsed wall
+  time from the first start to the last finish. The harness reports the median of
+  repeated runs.
 
 Some ISA variants of a library compile to the same machine code: musl's x86_64 `memcpy` is
-written in assembly and ignores `-march`. Such byte-identical variants are detected and not
-measured twice; the page hides them by default.
+written in assembly and ignores `-march`. The benchmark reuses results only when the
+matching implementation is selected and available. Objects with relocations in code
+or read-only data are measured independently. The page hides known duplicates by default.
 
 ## Correctness
 
 Every (implementation, function, test) runs in its own process, with the buffers placed
 between inaccessible guard pages, so a crash or an out-of-bounds access is attributed to one
-test and reported with its exact arguments. The checker itself never calls the libc it tests,
-and `check --selftest` runs it against deliberately broken functions to prove that every
-planted bug is caught.
+test. The checker protects the source mapping of disjoint copy tests against writes.
+`check --selftest` requires the reference to pass and each planted defect to trigger
+its expected failure. A test with zero checks is marked `SKIP`. An empty selection,
+timeout or infrastructure error causes the checker to exit with status 2.
 
-Tests of what ISO C requires:
+Required checks cover the ISO C functions and the zero/nonzero contract of `bcmp`.
 
-- all sizes from 0 to 1100 at all 64 × 64 alignments of source and destination, sparse sizes
-  up to 4 MiB and from 32 to 300 MiB, optionally above 4 GiB;
+- all 64 × 64 source and destination alignment pairs through 160 bytes for disjoint
+  copies in the full suite, then sampled alignments and sizes up to 4 MiB, larger
+  cases from 32 to 300 MiB, and optional cases above 4 GiB
 - no write outside the destination and no read outside the source, including buffers that
-  end or begin at a guard page;
-- `memmove` at every overlap distance;
-- conversion of the `c` argument of `memset` and `memchr` to `unsigned char`;
-- `memcmp` comparing bytes as unsigned and stopping at the first difference;
+  end or begin at a guard page
+- `memmove` at every overlap distance through 160 bytes, then at sampled distances
+- conversion of the `c` argument of `memset` and `memchr` to `unsigned char`
+- `memcmp` comparing bytes as unsigned and using the first difference to determine the sign
 - `memchr` behaving as if it read the bytes one by one (C11 7.24.5.1p2), so `n` may exceed
-  the object when the match is inside it;
+  the object when the match is inside it
 - `strlen` on strings with bytes above 127.
 
-The page also records behavior that the standard does not require but real code relies on:
+The page also reports optional behavior including
 `memcpy(p, p, n)`, `memcpy` on overlapping buffers, a null pointer with `n == 0`, `memcmp` not
 reading past the first difference, and `memcmp` returning the difference of the bytes.
 
 ## Reading the page
 
 Pick the architecture, the CPUs, libraries, ISA levels, one function, sizes and the metric. Each implementation
-gets a bar: the geometric mean, over the selected test points, of its value relative to the
-best selected implementation at that point, so ×1.00 means the fastest everywhere. An
-implementation that lacks a selected point (a machine with four cores when 16 threads are
+gets a bar showing the geometric mean of `(value + c) / (best + c)` over the selected
+points. The best value comes from the selected implementations with complete coverage.
+The offset `c` is 0.1 ns, 0.5 cycles or 0.5 instructions. A score of ×1.00 means fastest
+everywhere before rounding. An implementation that lacks a selected point (a machine with four cores when 16 threads are
 selected) is listed as not ranked instead of being penalized. Below the bars are the table of every test
 point and the correctness matrix. The selection is kept in the URL, so a view can be shared
 as a link.
 
 ## Add your machine
 
-The libraries are not part of this repository: `fetch.sh` downloads their sources and
-`build-libs.sh` compiles them. It needs Linux with clang, lld, the LLVM binutils, ninja, make
-and a recent cmake (llvm-project asked for 3.31 when this was written).
+Point an agent at [AGENTS.md](AGENTS.md) on an idle x86_64 or aarch64 Linux
+machine with glibc. The [full procedure](benchmark/AGENTS.md) covers toolchain setup,
+CPU selection, checking, measurement and exporting one JSON file. It works with a
+fresh checkout or an unpacked kit. A checkout builds the libraries locally.
 
-```sh
-cd benchmark
-./fetch.sh                             # sources of all libraries, into deps/
-CLANG=clang ./build-libs.sh            # the implementations: build/<arch>/lib/*.a
-CLANG=clang ./build.sh                 # the harness: build/<arch>/check and bench
-build/<arch>/check --selftest | tail -n 1
-./run-check.sh                         # correctness
-CPU=7 THREAD_CPUS=4-7 ./run-bench.sh   # performance, pinned, 1–2 hours on an idle machine
-./record.py results/<arch>-<host>      # writes ../results/<arch>-<cpu>.json
-../generate-results.sh                 # rebuilds data.generated.js; open index.html to look
-```
-
-Then open a pull request with the new file in `results/`. The record carries the CPU model,
-the kernel, glibc and clang versions, and no host name.
+From `benchmark/` the main steps for a source build are `./fetch.sh`,
+`./build-libs.sh`, `./build.sh` and `build/$(uname -m)/check --selftest`.
+Use `python3 test.py` for a local regression check. For measurements, run
+`./run-check.sh` and `./run-bench.sh` with the same fresh `OUT` directory and
+the CPU selection described in the procedure. Verify the checker output before
+timing. `./record.py "$OUT"` writes the machine record under `../results/`.
+Run `../generate-results.sh` to refresh the page. A contribution should include
+the new record, without raw logs or host names.
 
 `fetch.sh` pins Git commits and checks the SHA-256 digests of the musl and
 FreeBSD archives, including cached downloads. Use a fresh checkout when migrating
 from older builds, or move old `deps/` and `build/` aside. `LLVM_PROJECT` and
 `FREEBSD_SYSROOT` explicitly select trusted local sources or libraries.
 `CH_REV` takes a full ClickHouse commit ID. Different compilers, revisions or
-target flags can change the machine code. To compare machines on the same code, build the implementations once and take them along.
+target flags can change the machine code. New records include the date, kernel, glibc, library and harness compiler
+versions, library revisions, target flags, CPU selection, thread counts, timing
+settings, and SHA-256 digests of the binaries and benchmark inputs. The record
+omits the hostname.
 
-- `./pack.sh` makes an archive with the built implementations, the harness and the scripts.
-  `benchmark/AGENTS.md` is the procedure for the machine that receives it: how to choose the
-  CPUs, what output to expect, and how to send the results back with `publish.py`, which
-  uploads them to pastila.nl and prints a URL. It is written so that a coding agent can
-  follow it on its own. `./publish.py get '<URL>'` imports such results.
-- `./remote.sh run HOST` does the same over ssh: it builds the implementations locally,
-  cross-compiling if needed, ships them and starts the benchmark there.
+To compare machines with the same compiled implementations, use one of these workflows.
+
+- `ARCH=$(uname -m) ./pack.sh` creates a portable archive for the selected architecture.
+  It omits the build host’s `native` variants. Transfer it to the target, unpack in
+  a fresh directory, and follow the included `benchmark/AGENTS.md`.
+- `./remote.sh run HOST` builds the implementations locally, cross-compiling if needed,
+  ships them over SSH and starts the run there. Use `./remote.sh fetch HOST` for the results.
 
 `ARCH=aarch64` cross-builds from x86_64, and `ARCH=aarch64 ./run-check.sh` then runs the
 correctness tests under qemu-user; performance needs real hardware.

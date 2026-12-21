@@ -42,7 +42,8 @@ else
   VARIANTS="v8:-march=armv8-a v8_2:-march=armv8.2-a sve:-march=armv8.2-a+sve
             sve2:-march=armv8.2-a+sve2 mops:-march=armv8.2-a+mops"
 fi
-[ $CROSS = 0 ] && VARIANTS="$VARIANTS native:-march=native"
+if [ "$CROSS" = 0 ]; then NATIVE_FLAGS=${NATIVE_FLAGS--march=native}; fi
+if [ -n "${NATIVE_FLAGS:-}" ]; then VARIANTS="$VARIANTS native:$NATIVE_FLAGS"; fi
 VARIANTS="${ONLY_VARIANTS:-$VARIANTS} ${EXTRA_VARIANTS:-}"
 
 VH=$B/variants.h.tmp

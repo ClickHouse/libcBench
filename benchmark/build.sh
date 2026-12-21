@@ -31,8 +31,8 @@ $CLANG $CFLAGS              -c src/bench.c  -o "$B/bench.o"
 for bin in check bench; do
   # -no-pie: Cosmopolitan's memcpy uses an absolute jump table
   $CLANG $TARGET -fuse-ld=lld -no-pie "$B/$bin.o" "$B/impls.o" "$B/simple.o" "$B/buggy.o" \
-    -Wl,--whole-archive "$B"/lib/*.a -Wl,--no-whole-archive -ldl -lm -o "$B/$bin"
+    -Wl,--whole-archive "$B"/lib/*.a -Wl,--no-whole-archive -pthread -ldl -lm -o "$B/$bin"
 done
 { set +x; } 2>/dev/null
-echo "CLANG=$(command -v "$CLANG") $($CLANG --version | head -n 1)" > "$B/harness-cc.txt"
+echo "CLANG=$($CLANG --version | head -n 1)" > "$B/harness-cc.txt"
 echo "built $B/check $B/bench"

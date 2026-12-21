@@ -46,6 +46,7 @@ void *rep_memmove(void *, const void *, size_t);
 void *rep_memset(void *, int, size_t);
 int ref_bcmp(const void *, const void *, size_t);
 DECL_STD(buggy)
+void *buggy_source_write(void *, const void *, size_t);
 static int selftest_only(void) { const char *e = getenv("CHECK_SELFTEST"); return e && *e == '1'; }
 
 // glibc: whatever its ifunc resolver picks for this process (GLIBC_TUNABLES applies).
@@ -103,38 +104,34 @@ static int is_oryon(void) {
   unsigned cpu = (midr >> 20) & 0xfff;
   return cpu >= (('Q' << 4) | 1) && cpu <= (('Q' << 4) | 5);
 }
-static memcpy_fn bionic_cpy, bionic_mov;
-static memset_fn bionic_set;
-static memchr_fn bionic_chr;
-static strlen_fn bionic_len;
-static void bionic_resolve(void) {
+static void bionic_resolve(impl_t *im) {
   unsigned long h2 = getauxval(AT_HWCAP2);
   if (h2 & HWCAP2_MOPS) {
-    bionic_cpy = bionic_mov = aor___memmove_aarch64_mops;
-    bionic_set = aor___memset_aarch64_mops;
+    im->memcpy = im->memmove = aor___memmove_aarch64_mops;
+    im->memset = aor___memset_aarch64_mops;
   } else if (is_oryon()) {
-    bionic_cpy = aor___memcpy_aarch64_nt;
-    bionic_mov = aor___memmove_aarch64_nt;
-    bionic_set = aor___memset_aarch64_nt;
+    im->memcpy = aor___memcpy_aarch64_nt;
+    im->memmove = aor___memmove_aarch64_nt;
+    im->memset = aor___memset_aarch64_nt;
+  } else if (getauxval(AT_HWCAP) & HWCAP_ASIMD) {
+    im->memcpy = aor___memcpy_aarch64_simd;
+    im->memmove = aor___memmove_aarch64_simd;
+    im->memset = aor___memset_aarch64;
   } else {
-    bionic_cpy = aor___memcpy_aarch64_simd;
-    bionic_mov = aor___memmove_aarch64_simd;
-    bionic_set = aor___memset_aarch64;
+    im->memcpy = aor___memcpy_aarch64;
+    im->memmove = aor___memmove_aarch64;
+    im->memset = aor___memset_aarch64;
   }
-  bionic_chr = (h2 & HWCAP2_MTE) ? aor___memchr_aarch64_mte : aor___memchr_aarch64;
-  bionic_len = (h2 & HWCAP2_MTE) ? aor___strlen_aarch64_mte : aor___strlen_aarch64;
+  im->memchr = (h2 & HWCAP2_MTE) ? aor___memchr_aarch64_mte : aor___memchr_aarch64;
+  im->strlen = (h2 & HWCAP2_MTE) ? aor___strlen_aarch64_mte : aor___strlen_aarch64;
 }
-static void *bionic_memcpy(void *d, const void *s, size_t n) { return bionic_cpy(d, s, n); }
-static void *bionic_memmove(void *d, const void *s, size_t n) { return bionic_mov(d, s, n); }
-static void *bionic_memset(void *d, int c, size_t n) { return bionic_set(d, c, n); }
-static void *bionic_memchr(const void *s, int c, size_t n) { return bionic_chr(s, c, n); }
-static size_t bionic_strlen(const char *s) { return bionic_len(s); }
 #endif
 
 impl_t impls[] = {
     {"ref", "byte loops (oracle)", NULL, ref_memcpy, ref_memmove, ref_memset, ref_memcmp,
      ref_bcmp, ref_memchr, ref_strlen},
     {"buggy", "deliberately broken (check --selftest)", selftest_only, STD(buggy)},
+    {"buggy-write", "writes through source", selftest_only, buggy_source_write},
     {"glibc", "host glibc, ifunc-selected", NULL, GLIBC},
 #define VARIANT(lib, id, flags) {#lib "-" #id, #lib " " flags, NULL, STD(lib##_##id), #id},
 #include "variants.h"
@@ -165,15 +162,10 @@ impl_t impls[] = {
      aor___memmove_aarch64_mops, aor___memset_aarch64_mops, NULL, NULL, NULL, NULL},
     {"aor-nt", "bionic Oryon non-temporal", NULL, aor___memcpy_aarch64_nt,
      aor___memmove_aarch64_nt, aor___memset_aarch64_nt, NULL, NULL, NULL, NULL},
-    {"bionic", "bionic arm64 dispatch over AOR", NULL, bionic_memcpy, bionic_memmove,
-     bionic_memset, aor___memcmp_aarch64, NULL, bionic_memchr, bionic_strlen},
+    {"bionic", "bionic arm64 dispatch over AOR", .memcmp = aor___memcmp_aarch64},
 #endif
 };
 const int n_impls = sizeof(impls) / sizeof(impls[0]);
-
-#if defined(__x86_64__)
-static memset_fn x86_bionic_memset;
-#endif
 
 static char glibc_sym[F_COUNT][64];
 const char *glibc_resolved(int f) { return glibc_sym[f]; }
@@ -222,29 +214,33 @@ static void resolve_glibc_names(void) {
 
 void impls_init(void) {
   const char *label = getenv("GLIBC_LABEL"); // set by run scripts under GLIBC_TUNABLES
-  for (int i = 0; i < n_impls; i++)
-    if (label && *label && !strcmp(impls[i].name, "glibc")) impls[i].name = label;
   resolve_glibc_names();
 #if defined(__x86_64__)
   // Same as bionic's __libc_init_x86_cache_info.
   long l1 = sysconf(_SC_LEVEL1_DCACHE_SIZE), l2 = sysconf(_SC_LEVEL2_CACHE_SIZE);
   if (l1 > 0) bionic___x86_data_cache_size = l1, bionic___x86_data_cache_size_half = l1 / 2;
   if (l2 > 0) bionic___x86_shared_cache_size = l2, bionic___x86_shared_cache_size_half = l2 / 2;
-  x86_bionic_memset = has_avx2() ? bionic_memset_avx2 : bionic_memset_generic;
-#elif defined(__aarch64__)
-  bionic_resolve();
 #endif
+  for (int i = 0; i < n_impls; i++) {
+    impl_t *im = &impls[i];
+    if (label && *label && !strcmp(im->name, "glibc")) im->name = label;
+    else if (!strcmp(im->name, "bionic")) {
+      // Install the resolved targets directly so timed calls pay one indirect call.
+#if defined(__x86_64__)
+      im->memset = has_avx2() ? bionic_memset_avx2 : bionic_memset_generic;
+      if (!__builtin_cpu_supports("sse4.1")) im->memcmp = NULL;
+#elif defined(__aarch64__)
+      bionic_resolve(im);
+#endif
+    }
+  }
 }
 
 const void *impl_func(const impl_t *im, int f) {
   switch (f) {
   case F_MEMCPY: return im->memcpy;
   case F_MEMMOVE: return im->memmove;
-  case F_MEMSET:
-#if defined(__x86_64__)
-    if (!im->memset && !strcmp(im->name, "bionic")) return x86_bionic_memset;
-#endif
-    return im->memset;
+  case F_MEMSET: return im->memset;
   case F_MEMCMP: return im->memcmp;
   case F_BCMP: return im->bcmp;
   case F_MEMCHR: return im->memchr;
@@ -299,8 +295,14 @@ static const struct {
 #undef DUP
     {NULL, NULL, NULL}};
 
-const char *impl_dup_of(const impl_t *im, int f) {
-  for (int i = 0; dups[i].impl; i++)
-    if (!strcmp(dups[i].impl, im->name) && !strcmp(dups[i].func, func_names[f])) return dups[i].same;
+const char *impl_dup_of(const impl_t *im, int f, const char *selected) {
+  for (int i = 0; dups[i].impl; i++) {
+    if (strcmp(dups[i].impl, im->name) || strcmp(dups[i].func, func_names[f])) continue;
+    const char *target = dups[i].same;
+    if (!name_selected(selected, target)) return NULL;
+    for (int j = 0; j < n_impls; j++)
+      if (!strcmp(impls[j].name, target) && impl_usable(&impls[j]) && impl_func(&impls[j], f))
+        return target;
+  }
   return NULL;
 }

@@ -91,20 +91,23 @@ def check_section(d):
             if not rs:
                 line.append("")
                 continue
-            bad = [r for r in rs if r["status"] != "ok"]
+            bad = [r for r in rs if r["status"] not in ("ok", "SKIP")]
+            if not bad and any(r["status"] == "SKIP" for r in rs):
+                line.append("partial" if any(r["status"] == "ok" for r in rs) else "skipped")
+                continue
             line.append("ok" if not bad else "**" + ", ".join(
                 r["test"] + ("" if r["status"] == "FAIL" else " (" + r["status"].lower() + ")") for r in bad) + "**")
         body.append(line)
-    out.append("Required by ISO C (empty = not provided):\n")
+    out.append("Required behavior (empty = not provided):\n")
     out.append(table(["impl"] + funcs, body))
     info_tests = sorted({(r["func"], r["test"]) for r in rows if r["kind"] == "INFO"},
                         key=lambda t: (funcs.index(t[0]), t[1]))
     status = {(r["impl"], r["func"], r["test"]): r["status"] for r in rows if r["kind"] == "INFO"}
-    sym = {"ok": "yes", "FAIL": "no", "CRASH": "crash", "TIMEOUT": "timeout"}
+    sym = {"SKIP": "skipped", "ERROR": "error", "ok": "yes", "FAIL": "no", "CRASH": "crash", "TIMEOUT": "timeout"}
     body = [[i] + [sym.get(status.get((i, f, t), ""), "") for f, t in info_tests] for i in impls]
     out.append("\nBeyond the standard (yes = property holds; `crash` on early-stop = reads past the first difference):\n")
     out.append(table(["impl"] + [f"{f}:{t}" for f, t in info_tests], body))
-    fails = [r for r in rows if r["kind"] == "REQ" and r["status"] != "ok"]
+    fails = [r for r in rows if r["kind"] == "REQ" and r["status"] not in ("ok", "SKIP")]
     if fails:
         out.append("\nFirst failing case per required test:\n")
         out += [f"- `{r['impl']}` {r['func']}/{r['test']}: {r['status']} — {r['detail']}" for r in fails]
@@ -212,7 +215,7 @@ def host_section(d):
     env = os.path.join(d, "env.txt")
     if os.path.exists(env):
         lines = open(env).read().splitlines()
-        keep = [l for l in lines if re.match(r"(date|host|kernel|model name|CPU part|L1d|L2|L3|governor|boost|thp|glibc:|clang|pin)", l)]
+        keep = [l for l in lines if re.match(r"(date|arch|cross|kernel|model name|CPU part|L1d|L2|L3|governor|boost|thp|glibc:|clang|pin)", l)]
         out.append("```\n" + "\n".join(keep) + "\n```\n")
         glibc = [l for l in lines if l.startswith("glibc ")]
         if glibc:

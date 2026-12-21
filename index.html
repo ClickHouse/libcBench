@@ -139,8 +139,9 @@ th { padding-bottom: 0.5rem; }
 <div class="stick-left"><h2>Correctness</h2></div>
 <div class="stick-left chk-legend hint" style="padding: 0.5rem 0">
   <span id="lg-ok">ok / yes</span><span id="lg-no">no</span><span id="lg-crash">crash</span><span id="lg-fail">FAIL / CRASH</span>
-  &nbsp;— “no” and “crash” are in the beyond-the-standard columns (not ISO C violations: e.g. memcmp reading past the
-  first difference, memcpy not handling overlap); FAIL / CRASH = violates ISO C. Hover a cell for the failing case.
+  “no” and “crash” describe optional behavior such as handling overlapping buffers in <code>memcpy</code>.
+  Required checks test the adapter as called here. StringZilla’s byte search requires a valid full span,
+  so its <code>memchr</code> adapter fails the beyond-match test. Hover a cell for details.
 </div>
 <table id="checks"><thead><tr id="checks_group"></tr><tr id="checks_head"></tr></thead><tbody id="checks_body"></tbody></table>
 
@@ -181,7 +182,7 @@ function bucketOf(size) {
 //   D.impls    one entry per (machine, implementation)
 //   D.queries  the test points of all machines, each one once
 //   D.results  [impl, query, ns, cycles, instructions, GB/s]
-//   D.checks   [machine, impl name, function, test, REQ | INFO, status, detail]
+//   D.checks   [machine, impl name, function, test, REQ | INFO, status, detail, checks?, fails?]
 const D = { machines: [], impls: [], queries: [], results: [], checks: [] };
 {
   const queryIdx = new Map();
@@ -295,20 +296,16 @@ function loadHash() {
 }
 
 // impl/query predicates
-const isDup = i => {
-  const bs = Object.keys(sel.bench).filter(b => sel.bench[b] && D.queries.some(q => q.bench == b));
-  const mine = bs.filter(b => i.has && i.has.has(b));
-  return mine.length > 0 && mine.every(b => i.dup[b]);
-};
 const machineOk = m => sel.arch[m.arch] && sel.machine[m.id];
-const implOk = i => machineOk(D.machines[i.machine]) && sel.family[i.family] && sel.isa[i.isa] && (sel.dups || !isDup(i));
+const implOk = i => machineOk(D.machines[i.machine]) && sel.family[i.family] && sel.isa[i.isa];
 const queryOk = q => sel.bench[q.bench] && sel.mode[q.mode] && sel.threads[String(q.threads)] &&
   (q.mode == 'sweep' ? sel.bucket[q.bucket] && sel.align[q.align] : sel.kind[q.kind] && sel.window[q.window]);
 
 const VAL = { ns: 2, cyc: 3, ins: 4 };
 const byImpl = D.impls.map(() => new Map());
 for (const r of D.results) byImpl[r[0]].set(r[1], r);
-D.impls.forEach((i, k) => { i.has = new Set([...byImpl[k].keys()].map(q => D.queries[q].bench)); });
+const queryMachines = D.queries.map(() => new Set());
+for (const [i, q] of D.results) queryMachines[q].add(D.impls[i].machine);
 
 function selector(g, v, label) {
   const a = document.createElement('a');
@@ -355,7 +352,7 @@ function buildSelectors() {
   }
   const dh = document.createElement('span');
   dh.className = 'hint';
-  dh.textContent = '  ISA variants whose machine code for the selected function is byte-identical to a lower level (e.g. musl’s x86 asm memcpy at every -march)';
+  dh.textContent = '  Hide keeps one selected variant per group with identical machine code for this function.';
   tdd.appendChild(dh);
   const hint = document.createElement('span');
   hint.className = 'hint'; hint.textContent = '  (shift-click a value to select only it)';
@@ -367,7 +364,10 @@ function updateSelectors(visibleImpls, visibleQueries) {
   const present = { family: new Set(), isa: new Set(), machine: new Set() };
   for (const i of D.impls) if (machineOk(D.machines[i.machine])) { present.family.add(i.family); present.isa.add(i.isa); }
   for (const m of D.machines) if (sel.arch[m.arch]) present.machine.add(m.id);
-  const hasBench = new Set(D.queries.map(q => q.bench));
+  present.threads = new Set();
+  D.queries.forEach((q, k) => {
+    if ([...queryMachines[k]].some(m => machineOk(D.machines[m]))) present.threads.add(String(q.threads));
+  });
   document.querySelectorAll('.selector').forEach(a => {
     if (a.dataset.metric) { a.className = 'selector' + (a.dataset.metric == sel.metric ? ' selector-active' : ''); return; }
     if (a.dataset.dups) { a.className = 'selector' + (a.dataset.dups == String(sel.dups) ? ' selector-active' : ''); return; }
@@ -442,8 +442,20 @@ function render() {
   const m = sel.metric, vi = VAL[m];
   document.getElementById('metric-name').textContent = { ns: 'time', cyc: 'cycles', ins: 'instructions' }[m];
   const Q = [], I = [];
-  D.queries.forEach((q, k) => { if (queryOk(q)) Q.push(k); });
-  D.impls.forEach((i, k) => { if (implOk(i)) I.push(k); });
+  D.queries.forEach((q, k) => {
+    if (queryOk(q) && [...queryMachines[k]].some(m => machineOk(D.machines[m]))) Q.push(k);
+  });
+  // Keep the measured implementation when selected, otherwise one visible alias.
+  const bench = Object.keys(sel.bench).find(b => sel.bench[b]);
+  const representatives = new Map();
+  D.impls.forEach((i, k) => {
+    if (!implOk(i)) return;
+    if (sel.dups) { I.push(k); return; }
+    const target = i.dup[bench];
+    const key = i.machine + '|' + (target || i.name);
+    if (!target || !representatives.has(key)) representatives.set(key, k);
+  });
+  I.push(...representatives.values());
   updateSelectors();
 
   // keep implementations that have a value for every selected point
@@ -474,7 +486,8 @@ function render() {
   document.getElementById('nothing-selected').style.display = nothing ? 'block' : 'none';
   document.querySelectorAll('.comparison').forEach(e => e.style.display = nothing ? 'none' : '');
   document.getElementById('scale_hint').textContent =
-    `Geometric mean over ${Q.length} test point${Q.length == 1 ? '' : 's'} of ${m == 'ns' ? 'time' : m} relative to the best implementation for that point.`;
+    `Geometric mean over ${Q.length} test point${Q.length == 1 ? '' : 's'} relative to the best at each point. ` +
+    `Each ratio adds ${c} ${{ ns: 'ns', cyc: 'cycles', ins: 'instructions' }[m]} to both values.`;
 
   // ---- summary
   const tbody = document.getElementById('summary');
@@ -593,10 +606,10 @@ function renderChecks() {
 
   const g0 = document.createElement('th'); group.appendChild(g0);
   const g1 = document.createElement('th'); g1.colSpan = funcs.length; g1.className = 'chk-group';
-  g1.textContent = 'Required by ISO C (C11/C23)'; group.appendChild(g1);
+  g1.textContent = 'Required behavior (ISO C and bcmp)'; group.appendChild(g1);
   if (info.length) {
     const g2 = document.createElement('th'); g2.colSpan = info.length; g2.className = 'chk-group chk-sep';
-    g2.textContent = 'Beyond the standard — relied upon in practice, not bugs'; group.appendChild(g2);
+    g2.textContent = 'Optional behavior'; group.appendChild(g2);
   }
   const th0 = document.createElement('th'); head.appendChild(th0);
   cols.forEach(([k, t], i) => {
@@ -624,9 +637,16 @@ function renderChecks() {
       const cs = k == 'REQ' ? mine.filter(c => c[4] == 'REQ' && c[2] == t)
                             : mine.filter(c => c[4] == 'INFO' && c[2] + ':' + c[3] == t);
       if (cs.length) {
-        const bad = cs.filter(c => c[5] != 'ok');
+        const skipped = cs.filter(c => c[5] == 'SKIP').length;
+        const bad = cs.filter(c => c[5] != 'ok' && c[5] != 'SKIP');
+        const incomplete = bad.some(c => c[5] == 'TIMEOUT' || c[5] == 'ERROR');
         let level;
-        if (k == 'REQ') {
+        if (incomplete) {
+          td.textContent = 'incomplete';
+        } else if (skipped && !bad.length) {
+          td.textContent = skipped == cs.length ? 'skipped' : 'partial';
+          td.title = skipped + ' of ' + cs.length + ' checks skipped';
+        } else if (k == 'REQ') {
           td.textContent = bad.length ? bad.map(c => (c[5] == 'FAIL' ? 'FAIL ' : c[5] + ' ') + c[3]).join(', ') : 'ok';
           level = bad.length ? SEV.fail : SEV.ok;
         } else if (!bad.length) {
@@ -636,9 +656,11 @@ function renderChecks() {
         } else {
           td.textContent = bad[0][5].toLowerCase(); level = SEV.crash;
         }
-        colorize(td, level);
-        td.style.fontWeight = level == SEV.fail ? 'bold' : 'normal';
-        td.title = bad.map(c => `${c[3]}: ${c[5]} — ${c[6]}`).join('\n') || `${cs.length} test(s) passed`;
+        if (level !== undefined) {
+          colorize(td, level);
+          td.style.fontWeight = level == SEV.fail ? 'bold' : 'normal';
+        }
+        td.title = td.title || bad.map(c => `${c[3]}: ${c[5]} — ${c[6]}`).join('\n') || `${cs.length} test(s) passed`;
       }
       if (k == 'INFO' && i == funcs.length) td.className = 'chk-sep';
       tr.appendChild(td);
