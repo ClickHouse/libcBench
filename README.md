@@ -4,9 +4,8 @@ How fast, and how correct, are `memcpy`, `memmove`, `memset`, `memcmp`, `bcmp`, 
 `strlen` in different C libraries?
 
 libcBench measures them in glibc, musl, llvm-libc, FreeBSD libc, bionic, ARM
-optimized-routines, StringZilla and a few standalone implementations, each built with clang at
-every ISA level, on x86_64 and aarch64 machines. It also tests every implementation against
-the edge cases of the C standard.
+optimized-routines, StringZilla, pg83/str and other implementations on x86_64 and
+aarch64. It also tests each implementation against the edge cases of the C standard.
 
 Open `index.html` locally with `data.generated.js` in the same directory
 for an interactive comparison adapted from
@@ -16,7 +15,9 @@ The [2026-12-21 results](results/) cover six Linux systems. The Arm runs used
 Cortex-A76, Apple M1 performance cores, Neoverse-N1 and Neoverse-V2. The x86-64
 runs used Ryzen 9 9950X3D and Xeon 6975P-C. The Neoverse-V2 and Xeon runs used
 EC2 instances. Cycle and instruction counts were unavailable on Neoverse-N1
-and Xeon.
+and Xeon. We measured pg83/str separately on both x86-64 systems with the
+same CPU selection, timing settings and test points. For the Xeon we used
+a new EC2 instance of the same type with the same Ubuntu image.
 
 ## What is compared
 
@@ -29,6 +30,7 @@ and Xeon.
 | `bionic` | Android's libc: Intel's assembly on x86_64, its own dispatch over ARM optimized-routines on aarch64 | yes | yes |
 | `aor`, `aor-*` | ARM optimized-routines: generic, `-simd`, `-scalar`, `-mte`, `-sve`, `-sve2`, `-mops`, and `-nt` (bionic's non-temporal variant for Oryon) | | yes |
 | `stringzilla-<isa>` | StringZilla | yes | yes |
+| `pg83/str` | [pg83/str](https://github.com/pg83/str) built with its own compiler, `strcc.py`. The library selects kernels at startup. | yes | |
 | `clickhouse-<isa>` | The `memcpy` ClickHouse used before it switched to llvm-libc's | yes | |
 | `fastmemcpy-<isa>`, `fastmemcpy_avx-<isa>` | skywind3000/FastMemcpy | yes | |
 | `cosmo` | The `memcpy` of Cosmopolitan libc | yes | |
@@ -36,7 +38,8 @@ and Xeon.
 | `rep` | `rep movsb` and `rep stosb` | yes | |
 | `ref` | Plain byte loops, not vectorized; the oracle of the correctness tests | yes | yes |
 
-An ISA level is a set of `-march` flags: `v1` – `v4` are the x86-64 microarchitecture levels,
+For implementations built with Clang, each ISA level corresponds to a set of `-march` flags.
+`v1` – `v4` are the x86-64 microarchitecture levels,
 `v8` and `v8.2` are Armv8-A and Armv8.2-A, `sve`, `sve2` and `mops` add those extensions, and
 `native` is the measured machine itself. The page spells the first two groups out as
 `x86_64-v1` and `armv8`. An implementation is skipped on a CPU that cannot run it.
@@ -140,6 +143,9 @@ versions, library revisions, target flags, CPU selection, thread counts, timing
 settings, and SHA-256 digests of the binaries and benchmark inputs. The record
 omits the hostname.
 
+When an implementation was measured separately, its `measurement` field
+holds the metadata for that run.
+
 To compare machines with the same compiled implementations, use one of these workflows.
 
 - `ARCH=$(uname -m) ./pack.sh` creates a portable archive for the selected architecture.
@@ -155,6 +161,12 @@ Both programs take options to run a part of the work, for example
 `build/aarch64/bench -i glibc,llvm-v8 -f memcpy -m sweep --sizes 16,256,4K` or
 `build/aarch64/check --quick`. Each prints its options when given one it does not know.
 `QUICK=1 ./run-bench.sh` makes a short, less precise run.
+
+On x86_64, building pg83/str from source requires Python 3.10 or newer.
+To measure just this library, use a fresh `OUT` directory and the same CPU
+selection as the original run. Run `./run-check.sh -i pg83/str`, review the
+checks, then run `./run-bench.sh -i pg83/str`. This keeps the usual timing
+settings and includes thread scaling when `THREAD_CPUS` is set.
 
 ## Repository layout
 

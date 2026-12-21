@@ -44,6 +44,12 @@ class HarnessTest(unittest.TestCase):
         self.invoke("check", "-i", "missing", status=2)
         self.invoke("check", "--quick", "-t", "copy-large", "-i", "ref", status=2)
 
+    @unittest.skipUnless(os.uname().machine == "x86_64", "pg83/str requires x86-64")
+    def test_pg83_str(self):
+        rows = self.invoke("bench", "-m", "sweep", "-i", "pg83/str", "--sizes", "64", "--align", "aligned")
+        self.assertEqual({r["impl"] for r in rows}, {"pg83/str"})
+        self.assertCountEqual([r["bench"] for r in rows], record.BENCH_ORDER)
+
     @unittest.skipUnless(shutil.which("clang"), "requires clang")
     def test_selftest_rejects_setup_failure(self):
         # A failed mprotect must never count as a successful planted guard fault.

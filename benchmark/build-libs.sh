@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Build every third-party implementation for ARCH with clang and pack each one
+# Build the third-party implementations for ARCH and pack each one
 # into build/$ARCH/lib/lib<prefix>.a with symbols renamed to <prefix>_<sym>.
-# Needs the sources from ./fetch.sh, plus cmake, ninja, make and the llvm binutils.
+# Needs the sources from ./fetch.sh, clang, cmake, ninja, make, Python 3 and the llvm binutils.
 # Ends with dedupe.sh, which finds the ISA variants that came out byte-identical.
 #
 #   ARCH=x86_64|aarch64   (default: host)
@@ -132,6 +132,13 @@ if [ $ARCH = x86_64 ]; then
   log "cosmopolitan (x86_64)"
   $CC -c deps/clickhouse-src/utils/memcpy-bench/memcpy_jart.S -o "$B/obj/cosmo.o"
   extract cosmo "$B/lib/libcosmo.a" "$B/obj/cosmo.o"
+
+  log "pg83/str (x86_64)"
+  # Upstream's libstr target uses its own compiler and a startup CPU dispatcher.
+  o=$B/obj/pg83-str
+  python3 -B deps/pg83-str/dev/strcc.py deps/pg83-str -I deps/pg83-str/dev/configs.sk \
+    -o "$o/libstr.a" --out "$o"
+  extract pg83 "$B/lib/libpg83_str.a" "$o/libstr.o"
 fi
 { head -n1 "$VH"; tail -n +2 "$VH" | sort -s -t, -k1,1; } > "$B/variants.h"; rm "$VH"
 
@@ -185,6 +192,9 @@ fi
   echo "aor: $(git -C deps/aor rev-parse HEAD)"
   echo "bionic: $(git -C deps/bionic rev-parse HEAD)"
   echo "stringzilla: $(git -C deps/stringzilla rev-parse HEAD)"
+  if [ "$ARCH" = x86_64 ]; then
+    echo "pg83/str: $(git -C deps/pg83-str rev-parse HEAD)"
+  fi
   printf "freebsd: "
   cat "deps/fbsd-$fa/version"
   echo "clickhouse memcpy: $(git -C deps/clickhouse-src rev-parse HEAD)"

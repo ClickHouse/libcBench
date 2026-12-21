@@ -58,6 +58,7 @@ certificates, GNU coreutils, tar, gzip, xz, Make, CMake, Ninja, C++ headers
 and the LLVM tools (`llvm-ar`, `llvm-ranlib`, `llvm-objcopy`, `llvm-readelf`).
 A tested toolchain is Clang/LLVM 23 and CMake 3.28. Put the matching LLVM
 `bin` directory first on `PATH` if the distribution uses versioned names.
+Building pg83/str from source for x86_64 requires Python 3.10 or newer.
 On Nix, clear `NIX_HARDENING_ENABLE` to avoid compiler wrapper flags.
 
 - **Source checkout** (the parent contains `index.html`). Start with a
@@ -95,11 +96,15 @@ fine. If available, export `GLIBC_DEBUGINFO` pointing to the matching
 
 Use a persistent shell such as `tmux` for remote hosts. Keep the machine
 idle throughout the timed run. Do not run builds or other tests alongside it.
-Run the full suite without filters, `--quick`, `QUICK` or `--huge`.
+By default run every implementation. If asked to measure only a new
+implementation, use the same CPU selection and timing settings as the
+existing record. Set `filter=(-i pg83/str)` below for pg83/str on x86_64.
+Use the same filter for both commands. Omit `--quick`, `QUICK` and `--huge`.
 
 ```bash
+filter=()
 rc=0
-./run-check.sh > "$OUT/check.log" 2>&1 || rc=$?
+./run-check.sh "${filter[@]}" > "$OUT/check.log" 2>&1 || rc=$?
 echo "check exit $rc"
 cat "$OUT/check.stderr"
 if (( rc > 1 )); then exit "$rc"; fi
@@ -121,7 +126,7 @@ for r in required:
     sys.exit(f"unexpected required result {r}")
 print(len(required), "required cases reviewed")
 PY
-./run-bench.sh > "$OUT/bench.log" 2>&1
+./run-bench.sh "${filter[@]}" > "$OUT/bench.log" 2>&1
 tail -n 5 "$OUT/bench.log"
 ```
 
@@ -140,6 +145,8 @@ Inspect `$OUT/env.txt` for the CPU, pinning, compilers and library versions.
 Use a short, descriptive name such as `aarch64-neoverse-v2`. Replace the
 example below with the actual architecture and CPU. If the path exists,
 choose a distinct name to preserve the earlier record.
+For a filtered run, add a suffix such as `-pg83-str` to the name. Return
+the separate record with its own build digests and leave the original intact.
 
 ```bash
 name=aarch64-neoverse-v2
@@ -171,5 +178,12 @@ paths from repository files. Leave the raw logs on the measurement machine.
 Return the JSON directly. Do not upload measurements to Pastila. The link in
 `README.md` is for a rendered comparison made separately.
 
-If the user requests adding a record to the page, regenerate the bundle with
-`../generate-results.sh` in a checkout after reviewing the record.
+If the user requests adding results to the page, review the record first.
+For a filtered run on an existing machine, compare the CPU model, kernel,
+toolchain, pinning, timing settings and test points with the original.
+When they match, append the new implementation to the machine record.
+Keep the filtered run's metadata under `impls[].measurement`, adjust the
+implementation index in the new result rows and append the new checks.
+Preserve all previous rows. Keep the standalone filtered record outside
+the checkout's `results/` directory so the machine appears once.
+Regenerate the bundle with `../generate-results.sh`.
