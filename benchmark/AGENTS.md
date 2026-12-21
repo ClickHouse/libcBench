@@ -98,7 +98,8 @@ Use a persistent shell such as `tmux` for remote hosts. Keep the machine
 idle throughout the timed run. Do not run builds or other tests alongside it.
 By default run every implementation. If asked to measure only a new
 implementation, use the same CPU selection and timing settings as the
-existing record. Set `filter=(-i pg83/str)` below for pg83/str on x86_64.
+existing record. Set `filter=(-i folly)` below for Folly on AArch64 or
+x86_64 with AVX2, or `filter=(-i pg83/str)` for pg83/str on x86_64.
 Use the same filter for both commands. Omit `--quick`, `QUICK` and `--huge`.
 
 ```bash
@@ -181,9 +182,11 @@ Return the JSON directly. Do not upload measurements to Pastila. The link in
 If the user requests adding results to the page, review the record first.
 For a filtered run on an existing machine, compare the CPU model, kernel,
 toolchain, pinning, timing settings and test points with the original.
-When they match, append the new implementation to the machine record.
-Keep the filtered run's metadata under `impls[].measurement`, adjust the
-implementation index in the new result rows and append the new checks.
+Compare only the functions the new implementation supports. When they match,
+append the new implementation to the machine record. Keep the filtered run's
+metadata under `impls[].measurement`. In each new result row, update the
+implementation index and map the point index to the matching point in the
+original record. Append the new checks.
 Preserve all previous rows. Keep the standalone filtered record outside
 the checkout's `results/` directory so the machine appears once.
 Regenerate the bundle with `../generate-results.sh`.

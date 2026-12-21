@@ -4,20 +4,26 @@ How fast, and how correct, are `memcpy`, `memmove`, `memset`, `memcmp`, `bcmp`, 
 `strlen` in different C libraries?
 
 libcBench measures them in glibc, musl, llvm-libc, FreeBSD libc, bionic, ARM
-optimized-routines, StringZilla, pg83/str and other implementations on x86_64 and
+optimized-routines, StringZilla, pg83/str, Folly and other implementations on x86_64 and
 aarch64. It also tests each implementation against the edge cases of the C standard.
 
 Open `index.html` locally with `data.generated.js` in the same directory
 for an interactive comparison adapted from
 [ClickBench](https://github.com/ClickHouse/ClickBench).
 
-The [2026-12-21 results](results/) cover six Linux systems. The Arm runs used
-Cortex-A76, Apple M1 performance cores, Neoverse-N1 and Neoverse-V2. The x86-64
-runs used Ryzen 9 9950X3D and Xeon 6975P-C. The Neoverse-V2 and Xeon runs used
-EC2 instances. Cycle and instruction counts were unavailable on Neoverse-N1
-and Xeon. We measured pg83/str separately on both x86-64 systems with the
-same CPU selection, timing settings and test points. For the Xeon we used
-a new EC2 instance of the same type with the same Ubuntu image.
+The [results](results/) from 2026-12-21 and 2026-12-22 cover six Linux systems.
+The Arm runs used Cortex-A76, Apple M1 performance cores, Neoverse-N1 and
+Neoverse-V2. The x86-64 runs used Ryzen 9 9950X3D and Xeon 6975P-C.
+The Neoverse-V2 and Xeon runs used EC2 instances. Cycle and instruction
+counts were unavailable on Neoverse-N1 and Xeon.
+
+We measured pg83/str separately on both x86-64 systems and Folly on all
+six systems. We kept the same CPU selection, timing settings and test
+points for each supported function. On Cortex-A76 we warmed up
+the core with a Folly `memcpy` sweep, then ran `-i aor-simd,folly` to check
+the two implementations on the same buffers. We kept the original AOR
+results. The separate Xeon runs used fresh EC2 instances of the same type
+with the same Ubuntu image.
 
 ## What is compared
 
@@ -31,6 +37,7 @@ a new EC2 instance of the same type with the same Ubuntu image.
 | `aor`, `aor-*` | ARM optimized-routines: generic, `-simd`, `-scalar`, `-mte`, `-sve`, `-sve2`, `-mops`, and `-nt` (bionic's non-temporal variant for Oryon) | | yes |
 | `stringzilla-<isa>` | StringZilla | yes | yes |
 | `pg83/str` | [pg83/str](https://github.com/pg83/str) built with its own compiler, `strcc.py`. The library selects kernels at startup. | yes | |
+| `folly` | [Folly](https://github.com/meta/folly) `memcpy`, `memmove` and `memset` | AVX2 required. The copy and move routines share an entry point. | Folly's ifunc resolvers select from its bundled Arm optimized routines. |
 | `clickhouse-<isa>` | The `memcpy` ClickHouse used before it switched to llvm-libc's | yes | |
 | `fastmemcpy-<isa>`, `fastmemcpy_avx-<isa>` | skywind3000/FastMemcpy | yes | |
 | `cosmo` | The `memcpy` of Cosmopolitan libc | yes | |
@@ -50,7 +57,15 @@ The harness uses the host’s glibc. For the other libraries, the build extracts
 implementations, prefixes their symbols, and links them into one binary. An object that still
 refers to an outside symbol is refused, so nothing can silently fall back to the host's glibc.
 Every function is called through a function pointer, so that each library pays the same call
-overhead. The harness resolves Bionic’s Arm function pointers once at startup.
+overhead. On Arm the harness stores the resolved Bionic and Folly function
+pointers before timing starts.
+
+On AArch64, Folly bundles a snapshot of Arm optimized-routines (AOR).
+Its AdvSIMD `memcpy` and `memmove` match `aor-simd` byte for byte in these
+builds. Its SVE copies and its AdvSIMD and SVE fills differ from the
+standalone AOR versions. We verified the resolved function addresses
+before timing all four Arm runs. Cortex-A76, Apple M1 and Neoverse-N1
+selected AdvSIMD for all three functions. Neoverse-V2 selected SVE.
 
 The benchmark runs pinned to one core and reports nanoseconds per call and, where the kernel
 allows `perf_event_open`, core cycles and instructions per call. There are three kinds of
@@ -163,10 +178,11 @@ Both programs take options to run a part of the work, for example
 `QUICK=1 ./run-bench.sh` makes a short, less precise run.
 
 On x86_64, building pg83/str from source requires Python 3.10 or newer.
-To measure just this library, use a fresh `OUT` directory and the same CPU
-selection as the original run. Run `./run-check.sh -i pg83/str`, review the
-checks, then run `./run-bench.sh -i pg83/str`. This keeps the usual timing
-settings and includes thread scaling when `THREAD_CPUS` is set.
+To measure a single library, use a fresh `OUT` directory and the same CPU
+selection as the original run. For example, run `./run-check.sh -i folly`,
+review the checks, then run `./run-bench.sh -i folly`. Use `-i pg83/str` for
+pg83/str. This keeps the usual timing settings and includes thread scaling
+when `THREAD_CPUS` is set.
 
 ## Repository layout
 

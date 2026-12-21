@@ -114,9 +114,8 @@ th { padding-bottom: 0.5rem; }
 <div class="header stick-left">
   <span class="themes"><span id="toggle-dark">🌚</span><span id="toggle-light">🌞</span></span>
   <h1>libcBench — memory functions across libcs, ISA levels and platforms</h1>
-  memcpy, memmove, memset, memcmp, bcmp, memchr, strlen in glibc, musl, llvm-libc, FreeBSD, bionic,
-  ARM optimized-routines, StringZilla, pg83/str, ClickHouse and others across ISA levels,
-  called through function pointers, pinned with taskset.
+  Compare the speed and correctness of C memory and string functions.
+  See how the rankings change with buffer size, alignment and thread count.
   <a href="https://github.com/ClickHouse/libcBench">Methodology, source code, and how to add a machine</a>.
 </div>
 
@@ -176,15 +175,15 @@ const ISA_ORDER = ['dispatch', 'fixed', 'v1', 'v2', 'v3', 'v4', 'v8', 'v8_2', 's
   'simd', 'scalar', 'mte', 'nt', 'sse2'];
 // how the ISA levels are called in the selector; in implementation names they stay short (musl-v3)
 const ISA_LABELS = { v1: 'x86_64-v1', v2: 'x86_64-v2', v3: 'x86_64-v3', v4: 'x86_64-v4', v8: 'armv8', v8_2: 'armv8.2' };
-const FAMILY_ORDER = ['glibc', 'musl', 'llvm', 'freebsd', 'bionic', 'aor', 'stringzilla', 'pg83/str', 'clickhouse',
-  'fastmemcpy', 'fastmemcpy_avx', 'cosmo', 'autovec', 'rep', 'ref'];
+const FAMILY_ORDER = ['glibc', 'musl', 'llvm', 'freebsd', 'bionic', 'aor', 'stringzilla', 'pg83/str', 'folly',
+  'clickhouse', 'fastmemcpy', 'fastmemcpy_avx', 'cosmo', 'autovec', 'rep', 'ref'];
 
 // "musl-v3" is the library family "musl" at ISA level "v3"
 const famOf = name => name.replace(/-(v\d|v8_2|v8|sve2?|mops|native|simd|scalar|mte|nt|sse2)$/, '');
 function isaOf(name) {
   const fam = famOf(name);
   if (name != fam) return name.slice(fam.length + 1);
-  return ['glibc', 'bionic', 'pg83/str'].includes(fam) ? 'dispatch' : 'fixed';
+  return ['glibc', 'bionic', 'pg83/str', 'folly'].includes(fam) ? 'dispatch' : 'fixed';
 }
 function fmtSize(n) {
   for (const [s, u] of [[30, 'G'], [20, 'M'], [10, 'K']]) if (n >= 2 ** s && n % 2 ** s == 0) return n / 2 ** s + u;

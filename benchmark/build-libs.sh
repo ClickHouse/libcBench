@@ -181,6 +181,26 @@ else
   extract aor "$B/lib/libaor.a" "$o"/*.o
 fi
 
+# ---------------------------------------------------------------- Folly
+log "Folly ($ARCH)"
+o=$B/obj/folly; rm -rf "$o"; mkdir -p "$o"
+S=deps/folly/folly
+# Enable Folly's libc aliases before extract.sh prefixes all symbols.
+if [ "$ARCH" = x86_64 ]; then
+  asm "$S/memcpy.S" "$o/memcpy.o" -mavx2 -DFOLLY_MEMCPY_IS_MEMCPY
+  asm "$S/memset.S" "$o/memset.o" -mavx2 -DFOLLY_MEMSET_IS_MEMSET
+else
+  for f in memcpy-advsimd memcpy-armv8 memcpy-mops memcpy_sve memmove-mops \
+           memset-advsimd memset-mops memset-sve; do
+    asm "$S/external/aor/$f.S" "$o/$f.o"
+  done
+  for f in memcpy memset; do
+    $CXX -O2 -std=c++20 -DFOLLY_MEMCPY_IS_MEMCPY -DFOLLY_MEMSET_IS_MEMSET \
+      -c "$S/${f}_select_aarch64.cpp" -o "$o/$f.o"
+  done
+fi
+extract folly "$B/lib/libfolly.a" "$o"/*.o
+
 # Versions of the sources, kept next to the libraries built from them.
 {
   if [ -e deps/llvm-project-src/.git ]; then
@@ -192,6 +212,7 @@ fi
   echo "aor: $(git -C deps/aor rev-parse HEAD)"
   echo "bionic: $(git -C deps/bionic rev-parse HEAD)"
   echo "stringzilla: $(git -C deps/stringzilla rev-parse HEAD)"
+  echo "folly: $(git -C deps/folly rev-parse HEAD)"
   if [ "$ARCH" = x86_64 ]; then
     echo "pg83/str: $(git -C deps/pg83-str rev-parse HEAD)"
   fi

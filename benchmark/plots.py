@@ -24,7 +24,7 @@ from report import family, fmt_size, read_csv, resolve_dups  # noqa: E402
 FAMILY_COLOR = {
     "glibc": "#2a78d6", "llvm": "#eb6834", "musl": "#1baf7a", "freebsd": "#eda100",
     "bionic": "#e87ba4", "stringzilla": "#008300", "clickhouse": "#6250d6", "aor": "#e34948",
-    "pg83/str": "#007d8a",
+    "pg83/str": "#007d8a", "folly": "#a05396",
 }
 INK, INK2, MUTED, GRID, AXIS, SURFACE = "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7", "#fcfcfb"
 
