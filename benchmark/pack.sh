@@ -13,7 +13,7 @@ done
 stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
 d=$stage/libcBench/benchmark
 mkdir -p "$d/$B"
-cp -r AGENTS.md ./*.sh ./*.py src distributions "$d/"
+cp -r AGENTS.md ./*.sh ./*.py src distributions licenses "$d/"
 cp -r "$B/lib" "$B/variants.h" "$B/dups.h" "$B/toolchain.txt" "$B/versions.txt" "$d/$B/"
 cp ../LICENSE ../README.md "$stage/libcBench/"
 mkdir -p dist

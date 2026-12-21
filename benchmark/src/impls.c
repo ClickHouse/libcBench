@@ -94,7 +94,8 @@ static int has_sve2(void) { return !!(getauxval(AT_HWCAP2) & HWCAP2_SVE2); }
 #endif
 static int has_mops(void) { return !!(getauxval(AT_HWCAP2) & HWCAP2_MOPS); }
 
-// bionic arm64 = AOR routines + its own ifunc policy (see arch-arm64/dynamic_function_dispatch.cpp).
+// Adapted from Bionic's arm64 dispatch policy (2019 The Android Open Source Project).
+// See licenses/Bionic.txt for the copyright notice and terms.
 static int is_oryon(void) {
   if (!(getauxval(AT_HWCAP) & HWCAP_CPUID)) return 0;
   unsigned long midr;

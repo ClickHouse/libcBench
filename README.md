@@ -121,10 +121,12 @@ CPU=7 THREAD_CPUS=4-7 ./run-bench.sh   # performance, pinned, 1–2 hours on an 
 Then open a pull request with the new file in `results/`. The record carries the CPU model,
 the kernel, glibc and clang versions, and no host name.
 
-`fetch.sh` takes musl and StringZilla at fixed versions and the other libraries at their
-current head, so two builds made at different times, or with different versions of clang, are
-not the same machine code. To compare machines on the same code, build the implementations
-once and take them along:
+`fetch.sh` pins Git commits and checks the SHA-256 digests of the musl and
+FreeBSD archives, including cached downloads. Use a fresh checkout when migrating
+from older builds, or move old `deps/` and `build/` aside. `LLVM_PROJECT` and
+`FREEBSD_SYSROOT` explicitly select trusted local sources or libraries.
+`CH_REV` takes a full ClickHouse commit ID. Different compilers, revisions or
+target flags can change the machine code. To compare machines on the same code, build the implementations once and take them along.
 
 - `./pack.sh` makes an archive with the built implementations, the harness and the scripts.
   `benchmark/AGENTS.md` is the procedure for the machine that receives it: how to choose the
@@ -167,9 +169,6 @@ Both programs take options to run a part of the work, for example
 
 ## License
 
-[CC BY-NC-SA 4.0](LICENSE), the same as ClickBench.
-
-The compared libraries are not part of this repository; `benchmark/fetch.sh` downloads them
-and they keep their own licenses. Two things here come from elsewhere, both under Apache 2.0:
-the size distributions in `benchmark/distributions/` are from llvm-libc (with the LLVM
-exception), and `benchmark/publish.py` contains the `sipHash128` of pastila.
+libcBench’s own material is under [CC BY-NC-SA 4.0](LICENSE).
+See [third-party notices](benchmark/licenses/README.md) for ClickBench, the LLVM
+distributions, Pastila code, Bionic dispatch and the libraries in compiled kits.

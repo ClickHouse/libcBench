@@ -15,7 +15,7 @@ HOST=$(uname -m)
 ARCH=${ARCH:-$HOST}
 CLANG=${CLANG:-clang}
 CLANGXX=${CLANGXX:-${CLANG%clang}clang++}
-JOBS=${JOBS:-$(nproc)}
+JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
 B=$ROOT/${BUILD_DIR:-build/$ARCH}
 mkdir -p "$B/lib" "$B/obj"
 
@@ -32,7 +32,7 @@ extract() { "$ROOT/extract.sh" "$@"; }
 log() { echo "== $*"; }
 
 FUNCS="memcpy memmove memset memcmp bcmp memchr strlen"
-{ echo "CLANG=$(command -v "$CLANG")"; $CLANG --version | head -1; } > "$B/toolchain.txt"
+$CLANG --version | head -1 > "$B/toolchain.txt"
 
 # ISA levels for code whose instruction selection is fixed at compile time
 # (llvm-libc, musl's C functions). name:flags; name must be a C identifier.
@@ -55,16 +55,16 @@ musl_variant() { # id flags
   mkdir -p "$M"
   local targets=() f
   for f in $FUNCS; do
-    if [ -f "deps/musl/src/string/$ARCH/$f.s" ] || [ -f "deps/musl/src/string/$ARCH/$f.S" ] \
-       || [ -f "deps/musl/src/string/$ARCH/$f.c" ]; then
+    if [ -f "deps/musl-1.2.6/src/string/$ARCH/$f.s" ] || [ -f "deps/musl-1.2.6/src/string/$ARCH/$f.S" ] \
+       || [ -f "deps/musl-1.2.6/src/string/$ARCH/$f.c" ]; then
       targets+=("obj/src/string/$ARCH/$f.lo")
     else
       targets+=("obj/src/string/$f.lo")
     fi
   done
-  (cd "$M" && { [ -f config.mak ] || "$ROOT/deps/musl/configure" CC="$CC" CFLAGS="$flags" \
-       --target=$ARCH-linux-musl --disable-shared --prefix=/nonexistent >configure.log 2>&1; } &&
-   make -j"$JOBS" AR=llvm-ar RANLIB=llvm-ranlib "${targets[@]}" >make.log 2>&1) \
+  (cd "$M" && "$ROOT/deps/musl-1.2.6/configure" CC="$CC" CFLAGS="$flags" \
+       --target=$ARCH-linux-musl --disable-shared --prefix=/nonexistent >configure.log 2>&1 &&
+   make -B -j"$JOBS" AR=llvm-ar RANLIB=llvm-ranlib "${targets[@]}" >make.log 2>&1) \
     || { tail -n 20 "$M"/*.log; exit 1; }
   extract "musl_$id" "$B/lib/libmusl_$id.a" "${targets[@]/#/$M/}"
   echo "VARIANT(musl, $id, \"$flags\")" >> "$VH"
@@ -85,7 +85,7 @@ llvm_variant() { # id flags
       -DCMAKE_SYSROOT="$SYSROOT" -DLIBC_TARGET_TRIPLE=$TRIPLE
       -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY)
   fi
-  [ -f "$d/build.ninja" ] || cmake "${cm[@]}" >"$B/cmake-llvmlibc-$id.log" 2>&1 \
+  cmake "${cm[@]}" >"$B/cmake-llvmlibc-$id.log" 2>&1 \
     || { tail -n 30 "$B/cmake-llvmlibc-$id.log"; exit 1; }
   local targets=() objs=() f dir
   for f in $FUNCS; do
@@ -119,17 +119,17 @@ for v in $VARIANTS; do
   wrap_variant autovec "$id" "$flags" src/wrap/autovec.c -fno-builtin
   wrap_variant stringzilla "$id" "$flags" src/wrap/stringzilla.c -Ideps/stringzilla/include -fno-builtin
   if [ $ARCH = x86_64 ]; then
-    wrap_variant clickhouse "$id" "$flags" src/wrap/clickhouse.cpp -Ideps/clickhouse -fno-builtin
-    wrap_variant fastmemcpy "$id" "$flags" src/wrap/fastmemcpy.cpp -Ideps/clickhouse -fno-builtin
+    wrap_variant clickhouse "$id" "$flags" src/wrap/clickhouse.cpp -Ideps/clickhouse-src/base/glibc-compatibility/memcpy -fno-builtin
+    wrap_variant fastmemcpy "$id" "$flags" src/wrap/fastmemcpy.cpp -Ideps/clickhouse-src/utils/memcpy-bench -fno-builtin
     case $id in v3|v4|native)
-      wrap_variant fastmemcpy_avx "$id" "$flags" src/wrap/fastmemcpy_avx.cpp -Ideps/clickhouse -fno-builtin;;
+      wrap_variant fastmemcpy_avx "$id" "$flags" src/wrap/fastmemcpy_avx.cpp -Ideps/clickhouse-src/utils/memcpy-bench -fno-builtin;;
     esac
   fi
 done
 
 if [ $ARCH = x86_64 ]; then
   log "cosmopolitan (x86_64)"
-  $CC -c deps/clickhouse/memcpy_jart.S -o "$B/obj/cosmo.o"
+  $CC -c deps/clickhouse-src/utils/memcpy-bench/memcpy_jart.S -o "$B/obj/cosmo.o"
   extract cosmo "$B/lib/libcosmo.a" "$B/obj/cosmo.o"
 fi
 { head -n1 "$VH"; tail -n +2 "$VH" | sort -s -t, -k1,1; } > "$B/variants.h"; rm "$VH"
@@ -175,13 +175,18 @@ fi
 
 # Versions of the sources, kept next to the libraries built from them.
 {
-  echo "llvm-project: $(git -C deps/llvm-project-src log -1 --format='%h %cd' 2>/dev/null)"
-  echo "musl: $(git -C deps/musl describe --tags 2>/dev/null)"
-  echo "aor: $(git -C deps/aor log -1 --format='%h %cd' 2>/dev/null)"
-  echo "bionic: $(git -C deps/bionic log -1 --format='%h %cd' 2>/dev/null)"
-  echo "stringzilla: $(git -C deps/stringzilla describe --tags 2>/dev/null)"
-  echo "freebsd: $(sed -n 's/#define __FreeBSD_version \([0-9]*\).*/\1/p' "deps/fbsd-$fa/usr/include/sys/param.h" 2>/dev/null)"
-  echo "clickhouse memcpy: $(cat deps/clickhouse/REVISION 2>/dev/null)"
+  if [ -e deps/llvm-project-src/.git ]; then
+    echo "llvm-project: $(git -C deps/llvm-project-src rev-parse HEAD)"
+  else
+    echo "llvm-project: local source"
+  fi
+  echo "musl: $(cat deps/musl-1.2.6/VERSION)"
+  echo "aor: $(git -C deps/aor rev-parse HEAD)"
+  echo "bionic: $(git -C deps/bionic rev-parse HEAD)"
+  echo "stringzilla: $(git -C deps/stringzilla rev-parse HEAD)"
+  printf "freebsd: "
+  cat "deps/fbsd-$fa/version"
+  echo "clickhouse memcpy: $(git -C deps/clickhouse-src rev-parse HEAD)"
 } > "$B/versions.txt"
 log "done: $(ls "$B/lib")"
 
