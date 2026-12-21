@@ -1,0 +1,65 @@
+name: GitHub Pages
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/pages.yml
+      - index.html
+      - data.generated.js
+      - generate-results.sh
+      - results/*.json
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/pages.yml
+      - index.html
+      - data.generated.js
+      - generate-results.sh
+      - results/*.json
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify the result bundle
+        run: |
+          for record in results/*.json; do
+            jq -se 'length == 1 and (.[0].results | type == "array")' "$record" > /dev/null
+          done
+          ./generate-results.sh
+          git diff --exit-code --stat -- data.generated.js
+
+      - name: Stage the comparison
+        run: |
+          mkdir _site
+          cp index.html data.generated.js _site/
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: _site
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency: github-pages
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
