@@ -1,0 +1,42 @@
+# Third-party notices
+
+libcBench’s own material is under
+[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+The full text is in `LICENSE` at the root of the checkout or kit. In an SSH
+deployment this is the directory containing `remote.sh`.
+The works below retain their own licenses. Keep this directory with the source
+and with any compiled implementations you redistribute.
+
+## Included in the repository
+
+- The layout and rankings in `index.html` adapt
+  [ClickHouse’s ClickBench](https://github.com/ClickHouse/ClickBench) for libc
+  functions, CPU and ISA selection, and correctness results.
+  [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+- `distributions/*.csv` come from the LLVM Project’s
+  [libc benchmarks](https://github.com/llvm/llvm-project/tree/llvmorg-23.1.1/libc/benchmarks/distributions).
+  [Apache 2.0 with LLVM exceptions](LLVM.txt).
+- `publish.py` adapts `sipHash128` from [Pastila](https://github.com/ClickHouse/pastila/blob/master/pastila.py)
+  for use in the results uploader. Copyright 2016-2024 ClickHouse, Inc.
+  [Apache 2.0](Apache-2.0.txt).
+- `src/impls.c` adapts the [Android Bionic Arm64 dispatch policy](https://android.googlesource.com/platform/bionic/+/731631f300090436d7f5df80d50b6275c8c60a93/libc/arch-arm64/dynamic_function_dispatch.cpp)
+  to populate the implementation table at startup. [Android notice](Bionic.txt).
+
+## Compiled implementations
+
+`fetch.sh` pins the inputs. `build-libs.sh` compiles selected routines or extracts
+objects from FreeBSD, and `extract.sh` renames symbols. `pack.sh` and `remote.sh`
+ship these objects for the target architecture. The host supplies glibc.
+For custom revisions or sysroots, check their notices before redistribution.
+
+| Source | Included material and terms |
+|---|---|
+| [musl 1.2.6](https://musl.libc.org/releases/) | [musl copyright and licenses](musl.txt). AArch64 `memcpy` and `memset` are Copyright (c) 2012-2020, Arm Limited, under the [MIT license](Arm.txt). |
+| [LLVM libc](https://github.com/llvm/llvm-project/tree/llvmorg-23.1.1/libc) | [Apache 2.0 with LLVM exceptions](LLVM.txt) |
+| [FreeBSD 13.4](https://cgit.freebsd.org/src/tree/?h=release/13.4.0) | [Notices for selected libc objects](FreeBSD.txt), including the AArch64 Cortex Strings sources |
+| [Arm optimized routines](https://github.com/ARM-software/optimized-routines) | AArch64 string routines under the [MIT option](Arm.txt) |
+| [Android Bionic](https://android.googlesource.com/platform/bionic/) | [Intel x86-64 routines and Oryon AArch64 routines](Bionic.txt). The Oryon copy routines use the [MIT option](Arm.txt). |
+| [StringZilla](https://github.com/ashvardanian/StringZilla/tree/v5.3.2) | Ash Vardanian and contributors. [Apache 2.0](Apache-2.0.txt) |
+| [ClickHouse](https://github.com/ClickHouse/ClickHouse/tree/34a648135d4cb21414ed222453066c1d3a433211/base/glibc-compatibility/memcpy) | `inline_memcpy`, Copyright 2016-2026 ClickHouse, Inc. [Apache 2.0](Apache-2.0.txt) |
+| [FastMemcpy](https://github.com/skywind3000/FastMemcpy) | SSE and AVX versions from ClickHouse’s `utils/memcpy-bench`. [MIT license](FastMemcpy.txt) |
+| [Cosmopolitan](https://github.com/jart/cosmopolitan) | `memcpy_jart.S` from ClickHouse’s `utils/memcpy-bench`. [Copyright and permission notice](Cosmopolitan.txt) |

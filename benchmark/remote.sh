@@ -100,8 +100,8 @@ ARCH=$arch BUILD_DIR=$B CLANG=$CLANG EXTRA_VARIANTS="$extra" ./build-libs.sh > "
 
 # 2. ship
 echo "== copying to $host:$dir"
-tar -czhf - AGENTS.md ./*.sh ./*.py src distributions \
-  "$B/lib" "$B/variants.h" "$B/dups.h" "$B/toolchain.txt" "$B/versions.txt" \
+tar -czhf - AGENTS.md ./*.sh ./*.py src distributions licenses \
+  "$B/lib" "$B/variants.h" "$B/dups.h" "$B/toolchain.txt" "$B/versions.txt" -C .. LICENSE \
   | ssh -o BatchMode=yes "$host" "bash -c 'mkdir -p \"$dir\" && tar -xzf - -C \"$dir\"'"
 
 # 3. harness build there, 4. start check + bench detached

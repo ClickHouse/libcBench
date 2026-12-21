@@ -1,64 +1,98 @@
 #!/usr/bin/env bash
-# Fetch third-party sources into deps/. Idempotent.
-#   LLVM_PROJECT=/path/to/llvm-project   (default: ~/src/llvm-project, cloned if missing)
-#   FREEBSD_SYSROOT=/path/to/freebsd-sysroot  (optional; dir with amd64/ and arm64/)
+# Fetch pinned sources. LLVM_PROJECT and FREEBSD_SYSROOT explicitly select trusted local inputs.
 set -euo pipefail
 cd "$(dirname "$0")"
+if [ "${FREEBSD_VERSION:-13.4-RELEASE}" != 13.4-RELEASE ]; then
+  echo "Only FreeBSD 13.4-RELEASE has pinned checksums and notices." >&2
+  exit 1
+fi
 mkdir -p deps
+stage=$(mktemp -d deps/.fetch.XXXXXXXX)
+trap 'rm -rf "$stage"' EXIT
 
-clone() { # url dir [branch]
-  [ -d "deps/$2/.git" ] && return
-  git clone -q --depth 1 ${3:+--branch "$3"} "$1" "deps/$2"
+# Check cached downloads too. Never install a partial file or extract before verification.
+download() {
+  local url=$1 file=$2 digest=$3
+  if [ ! -f "$file" ]; then
+    curl --connect-timeout 30 --proto '=https' -fsSL -o "$stage/download" "$url"
+    echo "$digest  $stage/download" | sha256sum -c -
+    mv "$stage/download" "$file"
+  else
+    echo "$digest  $file" | sha256sum -c -
+  fi
 }
 
-clone https://git.musl-libc.org/git/musl musl v1.2.6
-clone https://github.com/ARM-software/optimized-routines aor
-clone https://github.com/ashvardanian/StringZilla stringzilla v5.3.2
+checkout() {
+  local name=$1 url=$2 revision=$3
+  shift 3
+  if [[ ! $revision =~ ^[0-9a-f]{40}$ ]]; then echo "expected full commit ID for $name" >&2; exit 1; fi
+  if [ ! -d "deps/$name" ]; then
+    git init -q "$stage/$name"
+    (
+      cd "$stage/$name"
+      git config http.followRedirects false
+      git remote add origin "$url"
+      git sparse-checkout set "$@"
+      git fetch -q --depth=1 --filter=blob:none origin "$revision"
+      git checkout -q --detach "$revision"
+    )
+    mv "$stage/$name" "deps/$name"
+  fi
+  if [ ! -d "deps/$name/.git" ] || [ "$(git -C "deps/$name" rev-parse HEAD)" != "$revision" ]; then
+    echo "Unexpected revision in deps/$name. Move that directory aside and rerun fetch.sh." >&2
+    exit 1
+  fi
+}
 
-# ClickHouse's former inline_memcpy (removed in a3400f3ee71) and the contenders from
-# utils/memcpy-bench (FastMemcpy, Cosmopolitan's memcpy), as of that commit's parent.
-CH_REV=${CH_REV:-34a648135d4cb21414ed222453066c1d3a433211}
-if [ ! -f deps/clickhouse/REVISION ]; then
-  mkdir -p deps/clickhouse
-  raw=https://raw.githubusercontent.com/ClickHouse/ClickHouse/$CH_REV
-  curl -fsSL -o deps/clickhouse/memcpy.h "$raw/base/glibc-compatibility/memcpy/memcpy.h"
-  for f in FastMemcpy.h FastMemcpy_Avx.h memcpy_jart.S; do
-    curl -fsSL -o "deps/clickhouse/$f" "$raw/utils/memcpy-bench/$f"
-  done
-  echo "$CH_REV" > deps/clickhouse/REVISION
+download https://musl.libc.org/releases/musl-1.2.6.tar.gz deps/musl-1.2.6.tar.gz \
+  d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a
+if [ ! -d deps/musl-1.2.6 ]; then
+  tar -xzf deps/musl-1.2.6.tar.gz -C "$stage"
+  mv "$stage/musl-1.2.6" deps/
 fi
+checkout aor https://github.com/ARM-software/optimized-routines.git f67e7daa5457646fad9f75580263dba654c988aa string
+checkout stringzilla https://github.com/ashvardanian/StringZilla.git 3cd0f9bcab97912dd36ca4ca4253f1f46b33ef8e include
+checkout bionic https://android.googlesource.com/platform/bionic 731631f300090436d7f5df80d50b6275c8c60a93 \
+  libc/arch-x86_64 libc/arch-arm64 libc/arch-x86 libc/private libc/kernel/uapi
 
-if [ ! -d deps/bionic/.git ]; then
-  git clone -q --depth 1 --filter=blob:none --sparse https://android.googlesource.com/platform/bionic deps/bionic
-  git -C deps/bionic sparse-checkout set libc/arch-x86_64 libc/arch-arm64 libc/arch-x86 libc/private libc/kernel/uapi
-fi
+# The parent of the commit removing ClickHouse's inline_memcpy.
+checkout clickhouse-src https://github.com/ClickHouse/ClickHouse.git "${CH_REV:-34a648135d4cb21414ed222453066c1d3a433211}" \
+  base/glibc-compatibility/memcpy utils/memcpy-bench
 
-LLVM_PROJECT=${LLVM_PROJECT:-$HOME/src/llvm-project}
-if [ ! -d "$LLVM_PROJECT/libc" ]; then
+if [ -z "${LLVM_PROJECT:-}" ]; then
+  # llvmorg-23.1.1
+  checkout llvm-project https://github.com/llvm/llvm-project.git 6dfe1677ab8dffbc6ec13d53a1e0215d75147689 \
+    cmake libc runtimes llvm/cmake llvm/include llvm/utils libcxx/include third-party
   LLVM_PROJECT=$PWD/deps/llvm-project
-  clone https://github.com/llvm/llvm-project llvm-project
 fi
+LLVM_PROJECT=$(realpath -e "$LLVM_PROJECT")
 ln -sfn "$LLVM_PROJECT" deps/llvm-project-src
 
-# FreeBSD libc.a: from a local sysroot if given, else from the release base.txz.
-FREEBSD_VERSION=${FREEBSD_VERSION:-13.4-RELEASE}
+# SHA-256 values from the 13.4-RELEASE MANIFEST files at https://archive.freebsd.org/old-releases/.
 for a in amd64 arm64; do
-  out=deps/fbsd-$a/usr/lib/libc.a
-  [ -f "$out" ] && continue
-  mkdir -p "deps/fbsd-$a"
-  if [ -n "${FREEBSD_SYSROOT:-}" ] && [ -f "$FREEBSD_SYSROOT/$a/sysroot/usr/lib/libc.a" ]; then
-    mkdir -p "deps/fbsd-$a/usr/lib"
-    cp "$FREEBSD_SYSROOT/$a/sysroot/usr/lib/libc.a" "$out"
+  dir=deps/fbsd-$a
+  if [ "$a" = amd64 ]; then
+    plat=amd64
+    digest=8e13b0a93daba349b8d28ad246d7beb327659b2ef4fe44d89f447392daec5a7c
   else
-    txz=${FREEBSD_SYSROOT:+$FREEBSD_SYSROOT/$a/base.txz}
-    if [ -z "$txz" ] || [ ! -f "$txz" ]; then
-      txz=deps/fbsd-$a/base.txz
-      plat=$a; [ $a = arm64 ] && plat=arm64/aarch64
-      # a release moves to the archive when it reaches its end of life
-      curl -fsSL -o "$txz" "https://download.freebsd.org/releases/$plat/$FREEBSD_VERSION/base.txz" ||
-        curl -fsSL -o "$txz" "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/old-releases/$plat/$FREEBSD_VERSION/base.txz"
-    fi
-    tar -xJf "$txz" -C "deps/fbsd-$a" ./usr/lib/libc.a ./usr/include/sys/param.h 2>/dev/null
+    plat=arm64/aarch64
+    digest=730f4d4d850fa96263a874340d84a2f0575cb917fc035359ae34823cae56c809
   fi
+  mkdir -p "$dir/usr/lib"
+  if [ -n "${FREEBSD_SYSROOT:-}" ]; then
+    if [ -f "$FREEBSD_SYSROOT/$a/sysroot/usr/lib/libc.a" ]; then
+      cp "$FREEBSD_SYSROOT/$a/sysroot/usr/lib/libc.a" "$dir/usr/lib/"
+      echo "local sysroot" > "$dir/version"
+      continue
+    fi
+    txz=$FREEBSD_SYSROOT/$a/base.txz
+    echo "$digest  $txz" | sha256sum -c -
+  else
+    txz=$dir/base.txz
+    download "https://archive.freebsd.org/old-releases/$plat/13.4-RELEASE/base.txz" "$txz" "$digest"
+  fi
+  # Replace any libc.a left by the former unverified download path.
+  tar -xJf "$txz" -C "$dir" ./usr/lib/libc.a
+  echo "13.4-RELEASE" > "$dir/version"
 done
 echo "deps ready"

@@ -27,7 +27,8 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 LIMIT = 10 * 1024 * 1024  # server-side CHECK length(content) < 10 MiB
 
 
-# sipHash128 as used by pastila (Copyright ClickHouse, Inc., Apache License 2.0).
+# Adapted from `sipHash128` in Pastila, with explicit 64-bit arithmetic.
+# Copyright 2016-2024 ClickHouse, Inc. Apache License 2.0 (licenses/Apache-2.0.txt).
 def sip_hash128(m: bytes) -> str:
     mask = (1 << 64) - 1
 
