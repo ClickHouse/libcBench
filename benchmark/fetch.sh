@@ -63,6 +63,12 @@ checkout bionic https://android.googlesource.com/platform/bionic 731631f30009043
 checkout clickhouse-src https://github.com/ClickHouse/ClickHouse.git "${CH_REV:-34a648135d4cb21414ed222453066c1d3a433211}" \
   base/glibc-compatibility/memcpy utils/memcpy-bench
 
+# Build the runtime dispatchers against the LLVM headers pinned by ClickHouse.
+checkout clickhouse-dispatch https://github.com/ClickHouse/ClickHouse.git 54c6a0e137058eff96e0dc27223c95fa6937e9cd \
+  contrib/libllvmlibc-cmake/string
+ch_llvm=$(git -C deps/clickhouse-dispatch rev-parse HEAD:contrib/llvm-project)
+checkout clickhouse-llvm https://github.com/ClickHouse/llvm-project.git "$ch_llvm" libc libcxx/include
+
 if [ -z "${LLVM_PROJECT:-}" ]; then
   # llvmorg-23.1.1
   checkout llvm-project https://github.com/llvm/llvm-project.git 6dfe1677ab8dffbc6ec13d53a1e0215d75147689 \

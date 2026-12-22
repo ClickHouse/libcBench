@@ -50,6 +50,18 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual({r["impl"] for r in rows}, {"pg83/str"})
         self.assertCountEqual([r["bench"] for r in rows], record.BENCH_ORDER)
 
+    @unittest.skipUnless(os.uname().machine == "x86_64", "ClickHouse dispatch requires x86-64")
+    def test_clickhouse(self):
+        listing = subprocess.check_output([BUILD / "bench", "--list"], text=True)
+        line, = [s for s in listing.splitlines() if s.split()[:1] == ["clickhouse"]]
+        if "unavailable" in line:
+            self.invoke("bench", "-m", "sweep", "-i", "clickhouse", "--sizes", "256", status=2)
+            return
+        rows = self.invoke("bench", "-m", "sweep", "-i", "clickhouse", "--sizes", "256", "--align", "aligned")
+        self.assertEqual({r["impl"] for r in rows}, {"clickhouse"})
+        self.assertCountEqual([r["bench"] for r in rows],
+                              ["memcpy", "memmove", "memmove-fwd", "memmove-bwd", "memset", "memset0", "memchr", "strlen"])
+
     def test_folly(self):
         listing = subprocess.check_output([BUILD / "bench", "--list"], text=True)
         line, = [s for s in listing.splitlines() if s.split()[:1] == ["folly"]]

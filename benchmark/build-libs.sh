@@ -139,6 +139,18 @@ if [ $ARCH = x86_64 ]; then
   python3 -B deps/pg83-str/dev/strcc.py deps/pg83-str -I deps/pg83-str/dev/configs.sk \
     -o "$o/libstr.a" --out "$o"
   extract pg83 "$B/lib/libpg83_str.a" "$o/libstr.o"
+
+  log "ClickHouse (x86-64-v3 with runtime AVX-512 dispatch)"
+  # Compile both translation units intact to keep ClickHouse's startup CPU detection.
+  o=$B/obj/clickhouse
+  mkdir -p "$o"
+  for f in mem_functions str_functions; do
+    $CXX -O3 -std=c++23 -march=x86-64-v3 -ffreestanding -fno-builtin \
+      -DLIBC_NAMESPACE=__llvm_libc -DLIBC_COPT_PUBLIC_PACKAGING=1 -DLIBC_ERRNO_MODE=6 \
+      -isystem deps/clickhouse-llvm/libc -nostdinc++ -isystem deps/clickhouse-llvm/libcxx/include \
+      -c "deps/clickhouse-dispatch/contrib/libllvmlibc-cmake/string/$f.cpp" -o "$o/$f.o"
+  done
+  extract clickhouse "$B/lib/libclickhouse.a" "$o/mem_functions.o" "$o/str_functions.o"
 fi
 { head -n1 "$VH"; tail -n +2 "$VH" | sort -s -t, -k1,1; } > "$B/variants.h"; rm "$VH"
 
@@ -215,6 +227,8 @@ extract folly "$B/lib/libfolly.a" "$o"/*.o
   echo "folly: $(git -C deps/folly rev-parse HEAD)"
   if [ "$ARCH" = x86_64 ]; then
     echo "pg83/str: $(git -C deps/pg83-str rev-parse HEAD)"
+    echo "clickhouse: $(git -C deps/clickhouse-dispatch rev-parse HEAD)"
+    echo "clickhouse llvm-project: $(git -C deps/clickhouse-llvm rev-parse HEAD)"
   fi
   printf "freebsd: "
   cat "deps/fbsd-$fa/version"
