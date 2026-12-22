@@ -4,8 +4,9 @@ How fast, and how correct, are `memcpy`, `memmove`, `memset`, `memcmp`, `bcmp`, 
 `strlen` in different C libraries?
 
 libcBench measures them in glibc, musl, llvm-libc, FreeBSD libc, bionic, ARM
-optimized-routines, StringZilla, pg83/str, Folly and other implementations on x86_64 and
-aarch64. It also tests each implementation against the edge cases of the C standard.
+optimized-routines, StringZilla, pg83/str, Folly, ClickHouse and other implementations
+on x86_64 and aarch64. It also tests each implementation against the edge cases of
+the C standard.
 
 Open `index.html` locally with `data.generated.js` in the same directory
 for an interactive comparison adapted from
@@ -17,9 +18,9 @@ Neoverse-V2. The x86-64 runs used Ryzen 9 9950X3D and Xeon 6975P-C.
 The Neoverse-V2 and Xeon runs used EC2 instances. Cycle and instruction
 counts were unavailable on Neoverse-N1 and Xeon.
 
-We measured pg83/str separately on both x86-64 systems and Folly on all
-six systems. We kept the same CPU selection, timing settings and test
-points for each supported function. On Cortex-A76 we warmed up
+We measured pg83/str and ClickHouse's runtime dispatchers separately on both
+x86-64 systems and Folly on all six systems. We kept the same CPU selection,
+timing settings and test points for each supported function. On Cortex-A76 we warmed up
 the core with a Folly `memcpy` sweep, then ran `-i aor-simd,folly` to check
 the two implementations on the same buffers. We kept the original AOR
 results. The separate Xeon runs used fresh EC2 instances of the same type
@@ -38,7 +39,8 @@ with the same Ubuntu image.
 | `stringzilla-<isa>` | StringZilla | yes | yes |
 | `pg83/str` | [pg83/str](https://github.com/pg83/str) built with its own compiler, `strcc.py`. The library selects kernels at startup. | yes | |
 | `folly` | [Folly](https://github.com/meta/folly) `memcpy`, `memmove` and `memset` | AVX2 required. The copy and move routines share an entry point. | Folly's ifunc resolvers select from its bundled Arm optimized routines. |
-| `clickhouse-<isa>` | The `memcpy` ClickHouse used before it switched to llvm-libc's | yes | |
+| `clickhouse` | [ClickHouse](https://github.com/ClickHouse/ClickHouse/tree/54c6a0e137058eff96e0dc27223c95fa6937e9cd/contrib/libllvmlibc-cmake/string) `memcpy`, `memmove`, `memset`, `memchr` and `strlen` | x86-64-v3 with runtime AVX-512 dispatch | |
+| `clickhouse-<isa>` | ClickHouse's former `inline_memcpy` compiled at each ISA level | yes | |
 | `fastmemcpy-<isa>`, `fastmemcpy_avx-<isa>` | skywind3000/FastMemcpy | yes | |
 | `cosmo` | The `memcpy` of Cosmopolitan libc | yes | |
 | `autovec-<isa>` | Plain byte loops, left to clang's vectorizer | yes | yes |
@@ -151,7 +153,9 @@ the new record, without raw logs or host names.
 FreeBSD archives, including cached downloads. Use a fresh checkout when migrating
 from older builds, or move old `deps/` and `build/` aside. `LLVM_PROJECT` and
 `FREEBSD_SYSROOT` explicitly select trusted local sources or libraries.
-`CH_REV` takes a full ClickHouse commit ID. Different compilers, revisions or
+`CH_REV` selects the full ClickHouse commit ID for `inline_memcpy` and the
+sources in `utils/memcpy-bench`. The runtime dispatchers use a separate
+ClickHouse revision and its pinned LLVM headers. Different compilers, revisions or
 target flags can change the machine code.
 Each record includes the date, kernel, glibc, library and harness compiler
 versions, library revisions, target flags, CPU selection, thread counts, timing

@@ -185,7 +185,7 @@ const famOf = name => name.replace(/-(v\d|v8_2|v8|sve2?|mops|native|simd|scalar|
 function isaOf(name) {
   const fam = famOf(name);
   if (name != fam) return name.slice(fam.length + 1);
-  return ['glibc', 'bionic', 'pg83/str', 'folly'].includes(fam) ? 'dispatch' : 'fixed';
+  return ['glibc', 'bionic', 'pg83/str', 'folly', 'clickhouse'].includes(fam) ? 'dispatch' : 'fixed';
 }
 function fmtSize(n) {
   for (const [s, u] of [[30, 'G'], [20, 'M'], [10, 'K']]) if (n >= 2 ** s && n % 2 ** s == 0) return n / 2 ** s + u;

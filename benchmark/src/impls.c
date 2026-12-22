@@ -70,6 +70,7 @@ extern size_t bionic___x86_data_cache_size, bionic___x86_data_cache_size_half,
 static int has_avx2(void) { return __builtin_cpu_supports("avx2"); }
 void *cosmo_memcpy_jart(void *, const void *, size_t);
 DECL_STD(pg83_str)
+DECL_STD(clickhouse)
 #endif
 
 #if defined(__aarch64__)
@@ -149,6 +150,10 @@ impl_t impls[] = {
     {"cosmo", "Cosmopolitan libc memcpy (jart)", NULL, cosmo_memcpy_jart},
     {"pg83/str", "pg83/str x86_64 runtime dispatch", NULL, STD(pg83_str)},
     {"folly", "Folly x86_64 AVX2", has_avx2, folly_memcpy, folly_memmove, folly_memset},
+    // ClickHouse also builds unmodified LLVM libc `memcmp` and `bcmp`. Only time its own routines.
+    {"clickhouse", "ClickHouse x86-64-v3 with runtime AVX-512 dispatch", NULL,
+     clickhouse_memcpy, clickhouse_memmove, clickhouse_memset, NULL, NULL,
+     clickhouse_memchr, clickhouse_strlen, "v3"},
     {"rep", "rep movsb/stosb", NULL, rep_memcpy, rep_memmove, rep_memset, NULL, NULL, NULL, NULL},
 #elif defined(__aarch64__)
     {"aor", "ARM optimized-routines generic", NULL, aor___memcpy_aarch64,
