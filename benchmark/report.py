@@ -34,7 +34,7 @@ def family(impl):
 
 
 def impl_key(impl):
-    order = ["ref", "glibc", "musl", "llvm", "freebsd", "bionic", "aor", "stringzilla",
+    order = ["ref", "glibc", "musl", "llvm", "zig", "uclibc-ng", "freebsd", "bionic", "aor", "stringzilla",
              "pg83/str", "folly", "clickhouse", "fastmemcpy", "fastmemcpy_avx", "cosmo", "autovec", "rep"]
     f = family(impl)
     lvl = impl[len(f):]

@@ -44,6 +44,17 @@ class HarnessTest(unittest.TestCase):
         self.invoke("check", "-i", "missing", status=2)
         self.invoke("check", "--quick", "-t", "copy-large", "-i", "ref", status=2)
 
+    def test_zig(self):
+        listing = subprocess.check_output([BUILD / "bench", "--list"], text=True)
+        names = [s.split()[0] for s in listing.splitlines() if s.startswith("zig-") and "unavailable" not in s]
+        self.assertTrue(names)
+        # Multi-megabyte copies catch LLVM folding the copy loop into a recursive call.
+        checks = self.invoke("check", "-i", ",".join(names), "-f", "memcpy", "-t", "copy")
+        self.assertCountEqual([(r["impl"], r["status"]) for r in checks], [(name, "ok") for name in names])
+        rows = self.invoke("bench", "-m", "sweep", "-i", ",".join(names), "--sizes", "256", "--align", "aligned")
+        self.assertCountEqual([(r["impl"], r["bench"]) for r in rows],
+                              [(name, bench) for name in names for bench in record.BENCH_ORDER])
+
     def test_uclibc_ng(self):
         rows = self.invoke("bench", "-m", "sweep", "-i", "uclibc-ng", "--sizes", "256", "--align", "aligned")
         self.assertEqual({r["impl"] for r in rows}, {"uclibc-ng"})

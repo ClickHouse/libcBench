@@ -83,7 +83,8 @@ record_env() {
     echo "clang: $(tail -n1 "$B/toolchain.txt" 2>/dev/null) (libs), $(sed -n 's/^CLANG=//p' "$B/harness-cc.txt" 2>/dev/null) (harness)"
     [ -f "$B/versions.txt" ] && sed 's/^/libs /' "$B/versions.txt"
     echo "pin: ${CPU:-} threads cpus: ${THREAD_CPUS:-}"
-    sed -n 's/^VARIANT([^,]*, \([^,]*\), "\(.*\)")/target \1: \2/p' "$B/variants.h" | sort -u
+    # Keep Zig CPU flags separate from Clang flags for the same ISA level.
+    sed -n 's/^VARIANT(zig, /VARIANT(zig, zig_/; s/^VARIANT([^,]*, \([^,]*\), "\(.*\)")/target \1: \2/p' "$B/variants.h" | sort -u
     (cd "$B" && sha256sum bench check)
     LC_ALL=C sha256sum src/*.[ch] src/wrap/* distributions/*.csv | sha256sum | sed 's/  -$/  sources/'
     "$B/bench" --list 2>/dev/null

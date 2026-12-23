@@ -58,6 +58,8 @@ certificates, GNU coreutils, tar, gzip, xz, Make, CMake, Ninja, C++ headers
 and the LLVM tools (`llvm-ar`, `llvm-ranlib`, `llvm-objcopy`, `llvm-readelf`).
 A tested toolchain is Clang/LLVM 23 and CMake 3.28. Put the matching LLVM
 `bin` directory first on `PATH` if the distribution uses versioned names.
+`fetch.sh` downloads the pinned Zig compiler for the Linux build host.
+An unpacked kit already contains the compiled routines and needs no Zig toolchain.
 Building pg83/str from source for x86_64 requires Python 3.10 or newer.
 On Nix, clear `NIX_HARDENING_ENABLE` to avoid compiler wrapper flags.
 
@@ -100,6 +102,9 @@ By default run every implementation. If asked to measure only a new
 implementation, use the same CPU selection and timing settings as the
 existing record. Set `filter=(-i folly)` below for Folly on AArch64 or
 x86_64 with AVX2, or `filter=(-i pg83/str)` for pg83/str on x86_64.
+For Zig use `filter=(-i zig-v1,zig-v2,zig-v3,zig-v4)` on x86_64 or
+`filter=(-i zig-v8,zig-v8_2,zig-sve,zig-sve2,zig-mops)` on AArch64.
+The harness skips unsupported ISA levels.
 Use the same filter for both commands. Omit `--quick`, `QUICK` and `--huge`.
 
 ```bash

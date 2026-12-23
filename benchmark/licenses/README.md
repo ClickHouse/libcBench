@@ -33,6 +33,7 @@ For custom revisions or sysroots, check their notices before redistribution.
 |---|---|
 | [musl 1.2.6](https://musl.libc.org/releases/) | [musl copyright and licenses](musl.txt). AArch64 `memcpy` and `memset` are Copyright (c) 2012-2020, Arm Limited, under the [MIT license](Arm.txt). |
 | [LLVM libc](https://github.com/llvm/llvm-project/tree/llvmorg-23.1.1/libc) | [Apache 2.0 with LLVM exceptions](LLVM.txt) |
+| [Zig 0.17.1](https://ziglang.org/download/0.17.1/zig-0.17.1.tar.xz) | String and memory routines from `lib/c.zig` and `lib/compiler_rt.zig`. Copyright (c) Zig contributors. [MIT license](Zig.txt). |
 | [uClibc-ng 1.0.60](https://downloads.uclibc-ng.org/releases/1.0.60/) | Optimized string routines from the GNU C Library, copyright Free Software Foundation, Inc. [LGPL 2.1 or later](LGPL-2.1.txt). The full upstream source and notices travel with the library as `uclibc-ng.tar.xz` in the kit's build directory. |
 | [FreeBSD 13.4](https://cgit.freebsd.org/src/tree/?h=release/13.4.0) | [Notices for selected libc objects](FreeBSD.txt), including the AArch64 Cortex Strings sources |
 | [Arm optimized routines](https://github.com/ARM-software/optimized-routines) | AArch64 string routines under the [MIT option](Arm.txt) |
