@@ -177,7 +177,7 @@ const ISA_ORDER = ['dispatch', 'fixed', 'v1', 'v2', 'v3', 'v4', 'v8', 'v8_2', 's
   'simd', 'scalar', 'mte', 'nt', 'sse2'];
 // how the ISA levels are called in the selector; in implementation names they stay short (musl-v3)
 const ISA_LABELS = { v1: 'x86_64-v1', v2: 'x86_64-v2', v3: 'x86_64-v3', v4: 'x86_64-v4', v8: 'armv8', v8_2: 'armv8.2' };
-const FAMILY_ORDER = ['glibc', 'musl', 'llvm', 'freebsd', 'bionic', 'aor', 'stringzilla', 'pg83/str', 'folly',
+const FAMILY_ORDER = ['glibc', 'musl', 'llvm', 'uclibc-ng', 'freebsd', 'bionic', 'aor', 'stringzilla', 'pg83/str', 'folly',
   'clickhouse', 'fastmemcpy', 'fastmemcpy_avx', 'cosmo', 'autovec', 'rep', 'ref'];
 
 // "musl-v3" is the library family "musl" at ISA level "v3"

@@ -27,6 +27,7 @@ const char *const func_names[F_COUNT] = {"memcpy", "memmove", "memset", "memcmp"
 #define STD(p) p##_memcpy, p##_memmove, p##_memset, p##_memcmp, p##_bcmp, p##_memchr, p##_strlen
 
 DECL_STD(fbsd)
+DECL_STD(uclibc)
 // Per-ISA builds; wrapper libs provide only some functions, the rest stay NULL.
 #define W __attribute__((weak))
 #define DECL_WEAK(p)                                                 \
@@ -141,6 +142,7 @@ impl_t impls[] = {
 #define VARIANT(lib, id, flags) {#lib "-" #id, #lib " " flags, NULL, STD(lib##_##id), #id},
 #include "variants.h"
 #undef VARIANT
+    {"uclibc-ng", "uClibc-ng optimized string routines", NULL, STD(uclibc)},
     {"freebsd", "FreeBSD 13.4 libc.a", NULL, STD(fbsd)},
 #if defined(__x86_64__)
     {"bionic", "bionic x86_64 asm", NULL, bionic_memcpy, bionic_memmove, NULL /* resolved */,

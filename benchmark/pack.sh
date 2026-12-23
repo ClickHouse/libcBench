@@ -7,14 +7,14 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ARCH=${ARCH:-aarch64}
 B=build/$ARCH
-for f in "$B/variants.h" "$B/dups.h" "$B/toolchain.txt" "$B/versions.txt"; do
+for f in "$B/variants.h" "$B/dups.h" "$B/toolchain.txt" "$B/versions.txt" "$B/uclibc-ng.tar.xz"; do
   [ -f "$f" ] || { echo "missing $f; run: ./fetch.sh && ARCH=$ARCH CLANG=/usr/bin/clang ./build-libs.sh" >&2; exit 1; }
 done
 stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
 d=$stage/libcBench/benchmark
 mkdir -p "$d/$B"
 cp -r AGENTS.md ./*.sh ./*.py src distributions licenses "$d/"
-cp -r "$B/lib" "$B/toolchain.txt" "$B/versions.txt" "$d/$B/"
+cp -r "$B/lib" "$B/toolchain.txt" "$B/versions.txt" "$B/uclibc-ng.tar.xz" "$d/$B/"
 # The build host's native ISA may be unsupported on the recipient.
 sed '/, native,/d' "$B/variants.h" > "$d/$B/variants.h"
 sed '/-native"/d' "$B/dups.h" > "$d/$B/dups.h"

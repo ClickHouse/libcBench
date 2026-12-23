@@ -154,6 +154,32 @@ if [ $ARCH = x86_64 ]; then
 fi
 { head -n1 "$VH"; tail -n +2 "$VH" | sort -s -t, -k1,1; } > "$B/variants.h"; rm "$VH"
 
+# ---------------------------------------------------------------- uClibc-ng
+log "uClibc-ng ($ARCH)"
+# Keep the corresponding source archive with the library for distribution in kits.
+uclibc_version=1.0.60
+u=uClibc-ng-$uclibc_version
+cp "deps/$u.tar.xz" "$B/uclibc-ng.tar.xz"
+o=$B/obj/uclibc
+rm -rf "$o"; mkdir -p "$o"
+tar -xJf "$B/uclibc-ng.tar.xz" -C "$o" "$u/libc/string" "$u/libc/sysdeps/linux"
+S=$o/$u/libc
+# Follow libc/string/Makefile.in with both architecture and generic optimizations.
+# The SUSv3 compatibility option makes `bcmp` a strong alias in memcmp.c.
+objs=()
+for f in memcpy memmove memset memcmp memchr strlen; do
+  if [ -f "$S/string/$ARCH/$f.S" ]; then
+    # x86_64 assembly uses macros that expand to `defined` in preprocessor conditions.
+    $CC -c -Wno-expansion-to-defined -I"$S/sysdeps/linux/$ARCH" -I"$S/sysdeps/linux" -include src/wrap/uclibc.h \
+      "$S/string/$ARCH/$f.S" -o "$o/$f.o"
+  else
+    $CC -c -Os -funsigned-char -fno-builtin -include src/wrap/uclibc.h \
+      "$S/string/generic/$f.c" -o "$o/$f.o"
+  fi
+  objs+=("$o/$f.o")
+done
+extract uclibc "$B/lib/libuclibc.a" "${objs[@]}"
+
 # ---------------------------------------------------------------- FreeBSD
 fa=amd64; [ $ARCH = aarch64 ] && fa=arm64
 if [ -f "deps/fbsd-$fa/usr/lib/libc.a" ]; then
@@ -221,6 +247,7 @@ extract folly "$B/lib/libfolly.a" "$o"/*.o
     echo "llvm-project: local source"
   fi
   echo "musl: $(cat deps/musl-1.2.6/VERSION)"
+  echo "uclibc-ng: $uclibc_version"
   echo "aor: $(git -C deps/aor rev-parse HEAD)"
   echo "bionic: $(git -C deps/bionic rev-parse HEAD)"
   echo "stringzilla: $(git -C deps/stringzilla rev-parse HEAD)"

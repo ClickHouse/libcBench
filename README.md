@@ -5,7 +5,7 @@
 How fast, and how correct, are `memcpy`, `memmove`, `memset`, `memcmp`, `bcmp`, `memchr` and
 `strlen` in different C libraries?
 
-libcBench measures them in glibc, musl, llvm-libc, FreeBSD libc, bionic, ARM
+libcBench measures them in glibc, musl, llvm-libc, uClibc-ng, FreeBSD libc, bionic, ARM
 optimized-routines, StringZilla, pg83/str, Folly, ClickHouse and other implementations
 on x86_64 and aarch64. It also tests each implementation against the edge cases of
 the C standard.
@@ -14,19 +14,22 @@ Open `index.html` locally with `data.generated.js` in the same directory
 for an interactive comparison adapted from
 [ClickBench](https://github.com/ClickHouse/ClickBench).
 
-The [results](results/) from 2026-12-21 and 2026-12-22 cover six Linux systems.
+The [results](results/) from 2026-12-21 through 2026-12-23 cover six Linux systems.
 The Arm runs used Cortex-A76, Apple M1 performance cores, Neoverse-N1 and
 Neoverse-V2. The x86-64 runs used Ryzen 9 9950X3D and Xeon 6975P-C.
 The Neoverse-V2 and Xeon runs used EC2 instances. Cycle and instruction
 counts were unavailable on Neoverse-N1 and Xeon.
 
 We measured pg83/str and ClickHouse's runtime dispatchers separately on both
-x86-64 systems and Folly on all six systems. We kept the same CPU selection,
-timing settings and test points for each supported function. On Cortex-A76 we warmed up
-the core with a Folly `memcpy` sweep, then ran `-i aor-simd,folly` to check
-the two implementations on the same buffers. We kept the original AOR
-results. The separate Xeon runs used fresh EC2 instances of the same type
-with the same Ubuntu image.
+x86-64 systems, and Folly and uClibc-ng on all six systems. We kept the same
+CPU selection, timing settings and test points for each supported function.
+The separate Xeon runs used fresh EC2 instances of the same type with the same
+Ubuntu image.
+
+On Cortex-A76 we warmed up the core with a `memcpy` sweep of the library
+under test before the Folly and uClibc-ng runs. For Folly we ran
+`-i aor-simd,folly` to check the two implementations on the same buffers.
+We kept the original AOR results.
 
 ## What is compared
 
@@ -35,6 +38,7 @@ with the same Ubuntu image.
 | `glibc` | The machine's own glibc, as its ifunc resolver dispatches. The page shows which internal function was picked (`__memmove_avx512_unaligned_erms`, ...). | yes, also restricted to lower ISA levels: `glibc-v3`, `-v2`, `-v1` | yes, as dispatched |
 | `musl-<isa>` | musl 1.2.6 | v1 – v4, native | v8, v8.2, sve, sve2, mops, native |
 | `llvm-<isa>` | llvm-libc | same | same |
+| `uclibc-ng` | [uClibc-ng 1.0.60](https://uclibc-ng.org/), one fixed build per architecture. Functions without assembly use the optimized generic C code compiled with `-Os`. The SUSv3 option makes `bcmp` an alias of `memcmp`. | Assembly for `memcpy`, `memset` and `strlen` | Assembly for `memcpy` and `memset` |
 | `freebsd` | The objects of FreeBSD 13.4 `libc.a` | yes | yes |
 | `bionic` | Android's libc: Intel's assembly on x86_64, its own dispatch over ARM optimized-routines on aarch64 | yes | yes |
 | `aor`, `aor-*` | ARM optimized-routines: generic, `-simd`, `-scalar`, `-mte`, `-sve`, `-sve2`, `-mops`, and `-nt` (bionic's non-temporal variant for Oryon) | | yes |
@@ -151,9 +155,9 @@ timing. `./record.py "$OUT"` writes the machine record under `../results/`.
 Run `../generate-results.sh` to refresh the page. A contribution should include
 the new record, without raw logs or host names.
 
-`fetch.sh` pins Git commits and checks the SHA-256 digests of the musl and
-FreeBSD archives, including cached downloads. Use a fresh checkout when migrating
-from older builds, or move old `deps/` and `build/` aside. `LLVM_PROJECT` and
+`fetch.sh` pins Git commits and checks the SHA-256 digests of the musl,
+uClibc-ng and FreeBSD archives, including cached downloads. Use a fresh checkout
+when migrating from older builds, or move old `deps/` and `build/` aside. `LLVM_PROJECT` and
 `FREEBSD_SYSROOT` explicitly select trusted local sources or libraries.
 `CH_REV` selects the full ClickHouse commit ID for `inline_memcpy` and the
 sources in `utils/memcpy-bench`. The runtime dispatchers use a separate
@@ -187,8 +191,8 @@ On x86_64, building pg83/str from source requires Python 3.10 or newer.
 To measure a single library, use a fresh `OUT` directory and the same CPU
 selection as the original run. For example, run `./run-check.sh -i folly`,
 review the checks, then run `./run-bench.sh -i folly`. Use `-i pg83/str` for
-pg83/str. This keeps the usual timing settings and includes thread scaling
-when `THREAD_CPUS` is set.
+pg83/str or `-i uclibc-ng` for uClibc-ng. This keeps the usual timing settings
+and includes thread scaling when `THREAD_CPUS` is set.
 
 ## Repository layout
 
