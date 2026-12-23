@@ -100,6 +100,46 @@ llvm_variant() { # id flags
   echo "VARIANT(llvm, $id, \"$flags\")" >> "$VH"
 }
 
+# ---------------------------------------------------------------- Zig
+source ./zig.sh
+zig_dir=$B/obj/zig
+mkdir -p "$zig_dir"
+# Recheck the archive before running its compiler. Never reuse an unpacked executable.
+echo "$zig_sha256  deps/$zig_dist.tar.xz" | sha256sum -c -
+zig_root=$(mktemp -d "$zig_dir/compiler.XXXXXXXX")
+trap 'rm -rf "$zig_root"' EXIT
+tar -xJf "deps/$zig_dist.tar.xz" -C "$zig_root" --strip-components=1
+
+zig_variant() {
+  local id=$1 cpu f d=$zig_dir/$1
+  # Zig uses its own CPU model names. Build only the portable ISA levels.
+  case "$ARCH:$id" in
+    x86_64:v1) cpu=x86_64 ;;
+    x86_64:v[234]) cpu=x86_64_$id ;;
+    aarch64:v8) cpu=baseline ;;
+    aarch64:v8_2) cpu=baseline+v8_2a ;;
+    aarch64:sve|aarch64:sve2|aarch64:mops) cpu=baseline+v8_2a+$id ;;
+    *) return 0 ;;
+  esac
+  log "Zig $id ($ARCH) -mcpu=$cpu"
+  mkdir -p "$d"
+  # Without `-fno-builtin` LLVM can turn the copy loop back into a recursive `memcpy` call.
+  local opts=(-target "$ARCH-linux-musl" -mcpu="$cpu" -O ReleaseFast -fllvm -fno-builtin -fno-compiler-rt
+              -ffunction-sections -fdata-sections -fstrip --global-cache-dir "$zig_dir/cache")
+  # The musl target enables Zig's own `memchr` export. No musl objects are linked.
+  "$zig_root/zig" build-obj "$zig_root/lib/c.zig" "${opts[@]}" -lc -femit-bin="$d/c.o"
+  "$zig_root/zig" build-obj "$zig_root/lib/compiler_rt.zig" "${opts[@]}" -femit-bin="$d/compiler_rt.o"
+  # Keep one routine per object in FUNCS order for dedupe.sh.
+  local objs=()
+  for f in $FUNCS; do
+    ld.lld -r --gc-sections -u "$f" "$d/c.o" "$d/compiler_rt.o" -o "$d/$f.o"
+    nm -g --defined-only "$d/$f.o" | grep -Eq " [TW] $f$" || { echo "missing Zig $f" >&2; exit 1; }
+    objs+=("$d/$f.o")
+  done
+  extract "zig_$id" "$B/lib/libzig_$id.a" "${objs[@]}"
+  echo "VARIANT(zig, $id, \"-mcpu=$cpu\")" >> "$VH"
+}
+
 # ---------------------------------------------------------------- per-ISA wrappers
 # Single-TU implementations (see src/wrap/) built at each ISA level.
 CXX="$CLANGXX ${TFLAGS[*]}"
@@ -116,6 +156,7 @@ for v in $VARIANTS; do
   id=${v%%:*} flags=${v#*:}
   musl_variant "$id" "$flags"
   llvm_variant "$id" "$flags"
+  zig_variant "$id"
   log "wrappers $id ($ARCH)"
   wrap_variant autovec "$id" "$flags" src/wrap/autovec.c -fno-builtin
   wrap_variant stringzilla "$id" "$flags" src/wrap/stringzilla.c -Ideps/stringzilla/include -fno-builtin
@@ -247,6 +288,7 @@ extract folly "$B/lib/libfolly.a" "$o"/*.o
     echo "llvm-project: local source"
   fi
   echo "musl: $(cat deps/musl-1.2.6/VERSION)"
+  echo "zig: $zig_version"
   echo "uclibc-ng: $uclibc_version"
   echo "aor: $(git -C deps/aor rev-parse HEAD)"
   echo "bionic: $(git -C deps/bionic rev-parse HEAD)"

@@ -49,7 +49,7 @@ for lib in $(sed -n 's/^VARIANT(\([a-z_]*\),.*/\1/p' "$B/variants.h" | uniq); do
       f=${FUNCS[$i]} h=
       if [ "$wrapper" = 0 ]; then
         if has_relocations "$d/$i.o"; then continue; fi
-        # musl / llvm-libc: extract.sh packs one object per function, in FUNCS order
+        # musl / llvm-libc / Zig: extract.sh packs one object per function, in FUNCS order
         names=$(sections "$d/$i.o")
         h=$(hash_sections "$d/$i.o" $names)
       elif grep -Fxq ".text.bench_$f" <<<"$names"; then

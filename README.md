@@ -5,7 +5,7 @@
 How fast, and how correct, are `memcpy`, `memmove`, `memset`, `memcmp`, `bcmp`, `memchr` and
 `strlen` in different C libraries?
 
-libcBench measures them in glibc, musl, llvm-libc, uClibc-ng, FreeBSD libc, bionic, ARM
+libcBench measures them in glibc, musl, llvm-libc, Zig, uClibc-ng, FreeBSD libc, bionic, ARM
 optimized-routines, StringZilla, pg83/str, Folly, ClickHouse and other implementations
 on x86_64 and aarch64. It also tests each implementation against the edge cases of
 the C standard.
@@ -21,13 +21,13 @@ The Neoverse-V2 and Xeon runs used EC2 instances. Cycle and instruction
 counts were unavailable on Neoverse-N1 and Xeon.
 
 We measured pg83/str and ClickHouse's runtime dispatchers separately on both
-x86-64 systems, and Folly and uClibc-ng on all six systems. We kept the same
+x86-64 systems, and Folly, uClibc-ng and Zig on all six systems. We kept the same
 CPU selection, timing settings and test points for each supported function.
 The separate Xeon runs used fresh EC2 instances of the same type with the same
 Ubuntu image.
 
 On Cortex-A76 we warmed up the core with a `memcpy` sweep of the library
-under test before the Folly and uClibc-ng runs. For Folly we ran
+under test before the Folly, uClibc-ng and Zig runs. For Folly we ran
 `-i aor-simd,folly` to check the two implementations on the same buffers.
 We kept the original AOR results.
 
@@ -38,6 +38,7 @@ We kept the original AOR results.
 | `glibc` | The machine's own glibc, as its ifunc resolver dispatches. The page shows which internal function was picked (`__memmove_avx512_unaligned_erms`, ...). | yes, also restricted to lower ISA levels: `glibc-v3`, `-v2`, `-v1` | yes, as dispatched |
 | `musl-<isa>` | musl 1.2.6 | v1 – v4, native | v8, v8.2, sve, sve2, mops, native |
 | `llvm-<isa>` | llvm-libc | same | same |
+| `zig-<isa>` | [Zig 0.17.1](https://ziglang.org/download/0.17.1/zig-0.17.1.tar.xz) with the LLVM backend and `ReleaseFast`. Zig's libc supplies `memchr` and its compiler runtime supplies the other six routines. | v1 – v4 | v8, v8.2, sve, sve2, mops |
 | `uclibc-ng` | [uClibc-ng 1.0.60](https://uclibc-ng.org/), one fixed build per architecture. Functions without assembly use the optimized generic C code compiled with `-Os`. The SUSv3 option makes `bcmp` an alias of `memcmp`. | Assembly for `memcpy`, `memset` and `strlen` | Assembly for `memcpy` and `memset` |
 | `freebsd` | The objects of FreeBSD 13.4 `libc.a` | yes | yes |
 | `bionic` | Android's libc: Intel's assembly on x86_64, its own dispatch over ARM optimized-routines on aarch64 | yes | yes |
@@ -58,6 +59,13 @@ For implementations built with Clang, each ISA level corresponds to a set of `-m
 `v8` and `v8.2` are Armv8-A and Armv8.2-A, `sve`, `sve2` and `mops` add those extensions, and
 `native` is the measured machine itself. The page spells the first two groups out as
 `x86_64-v1` and `armv8`. An implementation is skipped on a CPU that cannot run it.
+
+Zig chooses vector widths at compile time. We set `-mcpu` for each portable
+ISA level and record the flags under `zig_<isa>` in `targets`. The
+`linux-musl` target enables Zig's own `memchr` export. The build takes only
+the seven routines from the Zig objects, without linking musl. We use
+`-fno-builtin` to prevent LLVM from turning the copy loop into a recursive
+call to `memcpy`.
 
 ## How it is measured
 
@@ -156,7 +164,8 @@ Run `../generate-results.sh` to refresh the page. A contribution should include
 the new record, without raw logs or host names.
 
 `fetch.sh` pins Git commits and checks the SHA-256 digests of the musl,
-uClibc-ng and FreeBSD archives, including cached downloads. Use a fresh checkout
+Zig, uClibc-ng and FreeBSD archives, including cached downloads. The Zig archive
+includes the compiler for the Linux build host. Use a fresh checkout
 when migrating from older builds, or move old `deps/` and `build/` aside. `LLVM_PROJECT` and
 `FREEBSD_SYSROOT` explicitly select trusted local sources or libraries.
 `CH_REV` selects the full ClickHouse commit ID for `inline_memcpy` and the
@@ -191,7 +200,9 @@ On x86_64, building pg83/str from source requires Python 3.10 or newer.
 To measure a single library, use a fresh `OUT` directory and the same CPU
 selection as the original run. For example, run `./run-check.sh -i folly`,
 review the checks, then run `./run-bench.sh -i folly`. Use `-i pg83/str` for
-pg83/str or `-i uclibc-ng` for uClibc-ng. This keeps the usual timing settings
+pg83/str, `-i uclibc-ng` for uClibc-ng or the
+[Zig filters](benchmark/AGENTS.md#3-run-correctness-then-performance) for all
+Zig ISA levels. This keeps the usual timing settings
 and includes thread scaling when `THREAD_CPUS` is set.
 
 ## Repository layout

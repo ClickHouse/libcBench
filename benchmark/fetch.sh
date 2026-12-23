@@ -54,6 +54,8 @@ if [ ! -d deps/musl-1.2.6 ]; then
 fi
 download https://downloads.uclibc-ng.org/releases/1.0.60/uClibc-ng-1.0.60.tar.xz deps/uClibc-ng-1.0.60.tar.xz \
   4ff2ca4de4fe47e85b8ce9a62f73e3f05c9bc675de8349fccd0d224574357c44
+source ./zig.sh
+download "https://ziglang.org/download/$zig_version/$zig_dist.tar.xz" "deps/$zig_dist.tar.xz" "$zig_sha256"
 
 checkout aor https://github.com/ARM-software/optimized-routines.git f67e7daa5457646fad9f75580263dba654c988aa string
 checkout stringzilla https://github.com/ashvardanian/StringZilla.git 3cd0f9bcab97912dd36ca4ca4253f1f46b33ef8e include
