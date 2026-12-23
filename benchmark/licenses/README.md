@@ -33,6 +33,7 @@ For custom revisions or sysroots, check their notices before redistribution.
 |---|---|
 | [musl 1.2.6](https://musl.libc.org/releases/) | [musl copyright and licenses](musl.txt). AArch64 `memcpy` and `memset` are Copyright (c) 2012-2020, Arm Limited, under the [MIT license](Arm.txt). |
 | [LLVM libc](https://github.com/llvm/llvm-project/tree/llvmorg-23.1.1/libc) | [Apache 2.0 with LLVM exceptions](LLVM.txt) |
+| [uClibc-ng 1.0.60](https://downloads.uclibc-ng.org/releases/1.0.60/) | Optimized string routines from the GNU C Library, copyright Free Software Foundation, Inc. [LGPL 2.1 or later](LGPL-2.1.txt). The full upstream source and notices travel with the library as `uclibc-ng.tar.xz` in the kit's build directory. |
 | [FreeBSD 13.4](https://cgit.freebsd.org/src/tree/?h=release/13.4.0) | [Notices for selected libc objects](FreeBSD.txt), including the AArch64 Cortex Strings sources |
 | [Arm optimized routines](https://github.com/ARM-software/optimized-routines) | AArch64 string routines under the [MIT option](Arm.txt) |
 | [Android Bionic](https://android.googlesource.com/platform/bionic/) | [Intel x86-64 routines and Oryon AArch64 routines](Bionic.txt). The Oryon copy routines use the [MIT option](Arm.txt). |
@@ -42,3 +43,8 @@ For custom revisions or sysroots, check their notices before redistribution.
 | [ClickHouse](https://github.com/ClickHouse/ClickHouse/tree/54c6a0e137058eff96e0dc27223c95fa6937e9cd/contrib/libllvmlibc-cmake/string) | x86-64 memory and string routines and the earlier [`inline_memcpy`](https://github.com/ClickHouse/ClickHouse/tree/34a648135d4cb21414ed222453066c1d3a433211/base/glibc-compatibility/memcpy). Copyright 2016-2026 ClickHouse, Inc. [Apache 2.0](Apache-2.0.txt). The [LLVM sources and headers](https://github.com/ClickHouse/llvm-project/tree/6037686a65a3e8113181ce6a90a0c92d04a065e6) use [Apache 2.0 with LLVM exceptions](LLVM.txt). |
 | [FastMemcpy](https://github.com/skywind3000/FastMemcpy) | SSE and AVX versions from ClickHouse’s `utils/memcpy-bench`. [MIT license](FastMemcpy.txt) |
 | [Cosmopolitan](https://github.com/jart/cosmopolitan) | `memcpy_jart.S` from ClickHouse’s `utils/memcpy-bench`. [Copyright and permission notice](Cosmopolitan.txt) |
+
+The kit keeps `libuclibc.a` separate from the harness. `build-libs.sh` selects
+the upstream sources, `src/wrap/uclibc.h` supplies the internal macros and
+`extract.sh` prefixes symbols with `uclibc_`. To relink with a modified
+library, replace `lib/libuclibc.a` in the build directory and rerun `build.sh`.

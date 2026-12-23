@@ -52,6 +52,9 @@ if [ ! -d deps/musl-1.2.6 ]; then
   tar -xzf deps/musl-1.2.6.tar.gz -C "$stage"
   mv "$stage/musl-1.2.6" deps/
 fi
+download https://downloads.uclibc-ng.org/releases/1.0.60/uClibc-ng-1.0.60.tar.xz deps/uClibc-ng-1.0.60.tar.xz \
+  4ff2ca4de4fe47e85b8ce9a62f73e3f05c9bc675de8349fccd0d224574357c44
+
 checkout aor https://github.com/ARM-software/optimized-routines.git f67e7daa5457646fad9f75580263dba654c988aa string
 checkout stringzilla https://github.com/ashvardanian/StringZilla.git 3cd0f9bcab97912dd36ca4ca4253f1f46b33ef8e include
 checkout pg83-str https://github.com/pg83/str.git 5f932e8b7e7fb9117362ed6919510d764b2f25ef dev/opt
