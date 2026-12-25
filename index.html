@@ -1,10 +1,48 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>libcBench — memory functions across libcs, ISA levels and platforms</title>
-<!-- The icon is a microchip on a 16 x 16 grid: the pins (lines that pass under the body), the body, the die. -->
-<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0,0,16,16'%3E%3Cpath%20stroke='%23888'%20stroke-width='2'%20d='M5,0v16M8,0v16M11,0v16M0,5h16M0,8h16M0,11h16'/%3E%3Cpath%20fill='%23064663'%20d='M3,3h10v10H3z'/%3E%3Cpath%20fill='%23fc0'%20d='M6,6h4v4H6z'/%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>libcBench — C Memory and String Function Benchmarks</title>
+<meta name="description" content="Compare the speed and correctness of memcpy, memmove, memset, memcmp, bcmp, memchr and strlen across glibc, musl and other libraries on x86-64 and Arm64.">
+<meta name="robots" content="max-image-preview:large">
+<link rel="canonical" href="https://libcbench.clickhouse.com/">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="libcBench">
+<meta property="og:url" content="https://libcbench.clickhouse.com/">
+<meta property="og:title" content="libcBench — C Memory and String Function Benchmarks">
+<meta property="og:description" content="Compare the speed and correctness of memcpy, memmove, memset, memcmp, bcmp, memchr and strlen across glibc, musl and other libraries on x86-64 and Arm64.">
+<meta property="og:image" content="https://libcbench.clickhouse.com/social/libcbench.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="libcBench microchip logo. C memory and string function performance and correctness on x86-64 and Arm64.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="libcBench — C Memory and String Function Benchmarks">
+<meta name="twitter:description" content="Compare the speed and correctness of memcpy, memmove, memset, memcmp, bcmp, memchr and strlen across glibc, musl and other libraries on x86-64 and Arm64.">
+<meta name="twitter:image" content="https://libcbench.clickhouse.com/social/libcbench.png">
+<meta name="twitter:image:alt" content="libcBench microchip logo. C memory and string function performance and correctness on x86-64 and Arm64.">
+<link rel="help" href="guide/" title="How to compare memcpy performance">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  "name": "libcBench",
+  "url": "https://libcbench.clickhouse.com/",
+  "image": "https://libcbench.clickhouse.com/social/libcbench.png",
+  "mainEntity": {
+    "@type": "Dataset",
+    "name": "libcBench performance and correctness results",
+    "description": "Measurements of C memory and string functions by CPU, library, instruction set, buffer size, alignment and thread count, with correctness checks for each implementation.",
+    "url": "https://github.com/ClickHouse/libcBench/tree/main/results",
+    "creator": { "@type": "Organization", "name": "ClickHouse", "url": "https://clickhouse.com/" },
+    "license": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+    "measurementTechnique": "https://github.com/ClickHouse/libcBench#how-it-is-measured",
+    "variableMeasured": ["Nanoseconds per call", "Cycles per call", "Instructions per call", "Throughput in GB/s"]
+  }
+}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter&display=swap" rel="stylesheet">
@@ -110,6 +148,15 @@ th { padding-bottom: 0.5rem; }
 #checks .chk-sep { border-left: 3px solid var(--chk-sep); }
 #checks th.chk-group { text-align: left; font-size: 90%; padding: 0.5rem 0.5rem 0.25rem; white-space: nowrap; }
 .chk-legend span { display: inline-block; padding: 0.05rem 0.4rem; margin: 0 0.15rem; border-radius: 0.25rem; font-family: monospace; }
+@media (max-width: 40rem) {
+  h1 { font-size: 1.5rem; }
+  .themes { font-size: 1.4rem; }
+  .selectors-container, .selectors-container tbody, .selectors-container tr,
+  .selectors-container th, .selectors-container td { display: block; }
+  .selectors-container th { padding-bottom: 0.1rem; }
+  .summary-name { white-space: normal; overflow-wrap: anywhere; min-width: 40vw; padding-right: 0.5rem; }
+  .summary-number { padding-left: 0.5rem; }
+}
 </style>
 </head>
 <body>
