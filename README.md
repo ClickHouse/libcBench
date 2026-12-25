@@ -151,8 +151,6 @@ point and the correctness matrix.
 
 - Right-click a filter or hold Shift, Ctrl or Command while clicking to select only that value.
   Hover over a library, CPU, architecture or ISA level to highlight its rows and columns.
-- **Best result per library** shows the top-ranked implementation of each library across
-  the selected machines and ISA levels. The scores and their baselines stay the same.
 - Use the checkboxes in **Detailed Comparison** to include individual test points in the
   ranking. Unchecked points stay visible. The header checkbox sets all displayed points.
 - Click a bar's date (or the measured value for a single point) to open its result record.

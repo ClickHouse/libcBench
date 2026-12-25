@@ -100,7 +100,6 @@ a:hover { color: var(--link-hover-color); }
   background: var(--selector-passive-background-color); }
 .selector-tag-hilite { background: var(--tag-highlight) !important; }
 button.selector { font: inherit; }
-#selector-best { float: left; font-weight: normal; margin: -0.4rem 1rem 0 0; }
 #copy-link { margin-left: 1rem; }
 #summary tr:nth-child(odd) { background: var(--summary-every-other-row-color); }
 .summary-name { white-space: nowrap; text-align: right; padding-right: 1rem; position: relative; }
@@ -174,7 +173,6 @@ th { padding-bottom: 0.5rem; }
   .selectors-container, .selectors-container tbody, .selectors-container tr,
   .selectors-container th, .selectors-container td { display: block; }
   .selectors-container th { padding-bottom: 0.1rem; }
-  .summary-name { white-space: normal; overflow-wrap: anywhere; min-width: 40vw; padding-right: 0.5rem; }
   .summary-number { padding-left: 0.5rem; }
 }
 </style>
@@ -206,10 +204,7 @@ th { padding-bottom: 0.5rem; }
 
 <table class="stick-left comparison">
   <thead><tr>
-    <th class="summary-name">
-      <button type="button" id="selector-best" class="selector" title="Show the highest-ranked implementation of each library across all selected CPUs and ISA levels">Best result per library</button>
-      Implementation &amp; Machine
-    </th>
+    <th class="summary-name">Implementation &amp; Machine</th>
     <th colspan="2">Relative <span id="metric-name">time</span> (lower is better).<br/><span id="scale_hint"></span></th>
   </tr></thead>
   <tbody id="summary"></tbody>
@@ -367,7 +362,6 @@ function defaults() {
   for (const t in sel.threads) sel.threads[t] = t == '1';
   sel.metric = 'ns';
   sel.dups = false;
-  sel.best = false;
   sel.omit = new Set();
 }
 
@@ -404,7 +398,6 @@ function saveHash() {
   }
   if (sel.metric != initial.metric) parts.push('metric=' + sel.metric);
   if (sel.dups) parts.push('dups=1');
-  if (sel.best) parts.push('best=1');
   if (sel.omit.size) {
     for (const [id, labels] of pointGroups) {
       const omitted = encodeList(labels, label => sel.omit.has(label));
@@ -433,8 +426,8 @@ function loadHash() {
         sel.dups = s.dups === true;
       } else if (g == 'metric') {
         if (metrics.some(([m]) => m == value)) sel.metric = value;
-      } else if (g == 'best' || g == 'dups') {
-        sel[g] = value == '1';
+      } else if (g == 'dups') {
+        sel.dups = value == '1';
       } else if (g == 'omit') {
         const [id, list] = value.split(':');
         if (pointGroups.has(id) && list !== undefined)
@@ -498,10 +491,6 @@ function buildSelectors() {
     a.addEventListener('click', () => { sel.metric = m; render(); saveHash(); });
     td.appendChild(a);
   }
-  document.getElementById('selector-best').addEventListener('click', () => {
-    sel.best = !sel.best;
-    render(); saveHash();
-  });
   const copy = document.createElement('button');
   copy.className = 'selector'; copy.id = 'copy-link'; copy.textContent = 'Copy link';
   copy.addEventListener('click', async () => {
@@ -529,9 +518,6 @@ function buildSelectors() {
 }
 
 function updateSelectors() {
-  const best = document.getElementById('selector-best');
-  best.classList.toggle('selector-active', sel.best);
-  best.setAttribute('aria-pressed', String(sel.best));
   // passive = selected but filtered out by other selectors (as in ClickBench)
   const present = { family: new Set(), isa: new Set(), machine: new Set() };
   for (const i of D.impls) if (machineOk(D.machines[i.machine])) { present.family.add(i.family); present.isa.add(i.isa); }
@@ -661,17 +647,7 @@ function render() {
     for (const q of Q) acc += Math.log((byImpl[k].get(q)[vi] + c) / (base.get(q) + c));
     score.set(k, Math.exp(acc / Q.length));
   }
-  let sorted = ranked.sort((a, b) => score.get(a) - score.get(b));
-  // Filter after scoring so every displayed ratio keeps its original baseline.
-  if (sel.best) {
-    const seen = new Set();
-    sorted = sorted.filter(k => {
-      const family = D.impls[k].family;
-      if (seen.has(family)) return false;
-      seen.add(family);
-      return true;
-    });
-  }
+  const sorted = ranked.sort((a, b) => score.get(a) - score.get(b));
 
   const nothing = !sorted.length;
   const message = document.getElementById('nothing-selected');
