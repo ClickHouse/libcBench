@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://libcbench.clickhouse.com/sitemap.xml

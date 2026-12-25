@@ -138,6 +138,9 @@ reading past the first difference, and `memcmp` returning the difference of the 
 
 ## Reading the page
 
+[Compare glibc and musl `memcpy` at 16 KiB and 32 KiB](https://libcbench.clickhouse.com/guide/)
+for a worked example with links to the aligned and misaligned tests.
+
 Pick the architecture, the CPUs, libraries, ISA levels, one function, sizes and the metric. Each implementation
 gets a bar showing the geometric mean of `(value + c) / (best + c)` over the selected
 points. The best value comes from the selected implementations with complete coverage.

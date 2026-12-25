@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>glibc vs. musl memcpy Performance by Copy Size — libcBench</title>
+<meta name="description" content="Compare 16 KiB and 32 KiB memcpy timings on a Ryzen 9 9950X3D. See how the faster library changes with copy size and open the same tests in libcBench.">
+<meta name="robots" content="max-image-preview:large">
+<link rel="canonical" href="https://libcbench.clickhouse.com/guide/">
+<link rel="icon" type="image/svg+xml" href="../favicon.svg">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="libcBench">
+<meta property="og:url" content="https://libcbench.clickhouse.com/guide/">
+<meta property="og:title" content="glibc vs. musl memcpy Performance by Copy Size — libcBench">
+<meta property="og:description" content="Compare 16 KiB and 32 KiB memcpy timings on a Ryzen 9 9950X3D. See how the faster library changes with copy size and open the same tests in libcBench.">
+<meta property="og:image" content="https://libcbench.clickhouse.com/social/memcpy.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Ryzen 9 9950X3D memcpy throughput. glibc leads at 16 KiB with 353.1 GB/s, and musl leads at 32 KiB with 149.6 GB/s.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="glibc vs. musl memcpy Performance by Copy Size — libcBench">
+<meta name="twitter:description" content="Compare 16 KiB and 32 KiB memcpy timings on a Ryzen 9 9950X3D. See how the faster library changes with copy size and open the same tests in libcBench.">
+<meta name="twitter:image" content="https://libcbench.clickhouse.com/social/memcpy.png">
+<meta name="twitter:image:alt" content="Ryzen 9 9950X3D memcpy throughput. glibc leads at 16 KiB with 353.1 GB/s, and musl leads at 32 KiB with 149.6 GB/s.">
+<style>
+  :root { color-scheme: light dark; --ink: #102e3b; --paper: white; --link: #0067ad; --bar: #a4e5dd; --best: #ffda62; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #e3eff5; --paper: #04293a; --link: #8cf; --bar: #116b70; --best: #8a5900; }
+  }
+  body { max-width: 42rem; margin: 2rem auto 4rem; padding: 0 5%; font: 1.1rem/1.55 system-ui, sans-serif;
+    color: var(--ink); background: var(--paper); }
+  a { color: var(--link); text-underline-offset: 0.15em; }
+  nav a { display: inline-flex; align-items: center; gap: 0.6rem; font-weight: bold; }
+  h1, h2 { line-height: 1.18; letter-spacing: -0.025em; }
+  h1 { font-size: clamp(1.9rem, 5vw, 2.6rem); }
+  h2 { font-size: 1.4em; margin-top: 1.6em; }
+  code { font-size: 0.95em; }
+  table { width: 100%; border-spacing: 0 0.3em; font-variant-numeric: tabular-nums; }
+  caption { text-align: left; font-weight: bold; margin-bottom: 0.6rem; }
+  th, td { text-align: right; padding: 0.25em 0.5em; }
+  th:first-child { text-align: left; padding-left: 0; }
+  td:last-child { width: 45%; background: linear-gradient(to right, var(--bar) var(--width), transparent var(--width)); }
+  tr.best td:last-child { --bar: var(--best); font-weight: bold; }
+  @media (max-width: 30rem) {
+    table { font-size: 0.88rem; }
+    th, td { padding: 0.3em 0.2em; }
+    td:last-child { width: 32%; }
+  }
+</style>
+</head>
+<body>
+<nav><a href="../"><img src="../favicon.svg" alt="" width="30" height="30">libcBench</a></nav>
+<main>
+  <h1>Which <code>memcpy</code> is faster, glibc or musl?</h1>
+  <p>On a Ryzen 9 9950X3D, glibc copied 16 KiB in 46.4 ns. The same copy took 59.2 ns with musl. At 32 KiB, musl finished first.</p>
+
+  <table>
+    <caption>Aligned copies on one thread</caption>
+    <thead>
+      <tr><th scope="col">Size</th><th scope="col">Library</th><th scope="col">ns/call</th><th scope="col">GB/s</th></tr>
+    </thead>
+    <tbody>
+      <tr class="best"><th scope="row">16 KiB</th><td>glibc</td><td>46.4</td><td style="--width: 100%">353.1</td></tr>
+      <tr><th scope="row">16 KiB</th><td>musl</td><td>59.2</td><td style="--width: 78.3%">276.6</td></tr>
+      <tr><th scope="row">32 KiB</th><td>glibc</td><td>346.7</td><td style="--width: 26.8%">94.5</td></tr>
+      <tr class="best"><th scope="row">32 KiB</th><td>musl</td><td>219.1</td><td style="--width: 42.4%">149.6</td></tr>
+    </tbody>
+  </table>
+  <p>Both libraries took longer per byte at 32 KiB. glibc’s throughput fell by about 73%, while musl’s fell by 46%. These two measurements show a change in the ranking. They don’t tell us why it happened or at exactly which size the lead changed.</p>
+
+  <h2>Find the same rows in libcBench</h2>
+  <p><a href="../#s=eyJtYWNoaW5lIjpbIng4Nl82NC1yeXplbi05LTk5NTB4M2QiXSwiZmFtaWx5IjpbImdsaWJjIiwibXVzbCJdLCJpc2EiOlsiZGlzcGF0Y2giLCJ2MSJdLCJtb2RlIjpbInN3ZWVwIl0sImFsaWduIjpbImFsaWduZWQiXSwiYnVja2V0IjpbIjQgS2lC4oCTMSBNaUIiXSwiYmVuY2giOlsibWVtY3B5Il0sInRocmVhZHMiOlsiMSJdfQ%3D%3D">Open the filtered comparison</a> and scroll to <strong>Detailed Comparison</strong>. Find the <code>memcpy 16K</code> and <code>memcpy 32K</code> rows. Compare the <code>glibc</code> and <code>musl-v1</code> columns. The third implementation, <code>glibc-v1</code>, restricts glibc to the baseline instruction set. Each cell shows time per call, so the smaller number wins.</p>
+  <p>The summary bars combine all selected sizes using a geometric mean. That summary can hide a reversal like this one.</p>
+  <p>Now <a href="../#s=eyJtYWNoaW5lIjpbIng4Nl82NC1yeXplbi05LTk5NTB4M2QiXSwiZmFtaWx5IjpbImdsaWJjIiwibXVzbCJdLCJpc2EiOlsiZGlzcGF0Y2giLCJ2MSJdLCJtb2RlIjpbInN3ZWVwIl0sImFsaWduIjpbIm1pc2FsaWduZWQiXSwiYnVja2V0IjpbIjQgS2lC4oCTMSBNaUIiXSwiYmVuY2giOlsibWVtY3B5Il0sInRocmVhZHMiOlsiMSJdfQ%3D%3D">switch to misaligned buffers</a> and compare the same two rows. The CPU, libraries and thread count stay fixed.</p>
+
+  <h2>About this run</h2>
+  <p>The <a href="https://github.com/ClickHouse/libcBench/blob/9aae986d411b43b76b1d655d1b4fe54166f542ec/results/x86_64-ryzen-9-9950x3d.json">December 21, 2026 record</a> compares glibc 2.44 with runtime dispatch and musl 1.2.6 built for x86-64-v1. The harness calls each implementation through a function pointer. A compiler may inline a copy in your application, so check the <a href="https://github.com/ClickHouse/libcBench#how-it-is-measured">measurement method</a> before applying these results to your code.</p>
+</main>
+</body>
+</html>
