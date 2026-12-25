@@ -3,6 +3,17 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<script>
+// Apply the theme before the first paint, without waiting for the benchmark data.
+{
+  let theme;
+  try { theme = localStorage.getItem('theme'); } catch {}
+  if (theme != 'light' && theme != 'dark')
+    theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  document.documentElement.dataset.theme = theme;
+}
+</script>
 <title>libcBench — C Memory and String Function Benchmarks</title>
 <meta name="description" content="Compare the speed and correctness of memcpy, memmove, memset, memcmp, bcmp, memchr and strlen across glibc, musl and other libraries on x86-64 and Arm64.">
 <meta name="robots" content="max-image-preview:large">
@@ -48,6 +59,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter&display=swap" rel="stylesheet">
 <style>
 :root {
+  color-scheme: light;
   --color: black; --title-color: black; --background-color: white;
   --link-color: #08F; --link-hover-color: #F40; --hashed-link-lightness: 0.5;
   --selector-text-color: black; --selector-active-text-color: black;
@@ -63,6 +75,7 @@
   --nothing-selected-color: #CCC; --shadow-color: grey; --muted: #888;
 }
 [data-theme="dark"] {
+  color-scheme: dark;
   --color: #CCC; --title-color: white; --background-color: #04293A;
   --link-color: #8CF; --link-hover-color: #FFF; --hashed-link-lightness: 0.82;
   --selector-text-color: white; --selector-background-color: #444;
@@ -159,7 +172,8 @@ th { padding-bottom: 0.5rem; }
 .tooltip::after { content: " "; position: absolute; top: 100%; left: 50%; margin-left: -1rem; border-width: 0.5rem;
   border-style: solid; border-color: var(--tooltip-background-color) transparent transparent transparent; }
 .themes { float: right; font-size: 200%; cursor: pointer; }
-#toggle-dark, #toggle-light { padding-right: 0.5rem; cursor: pointer; }
+#toggle-dark, #toggle-light { display: inline-block; padding-right: 0.5rem; cursor: pointer; }
+[data-theme="dark"] #toggle-dark, [data-theme="light"] #toggle-light { display: none; }
 #scale_hint, .hint { font-weight: normal; font-size: 80%; color: var(--muted); }
 .hidden-list { color: var(--muted); font-size: 85%; padding: 0.5rem 0 0 0; }
 :root { --chk-sep: #bbb; }
@@ -994,10 +1008,8 @@ function renderChecks() {
 }
 
 function setTheme(t) {
-  document.documentElement.setAttribute('data-theme', t);
-  window.localStorage.setItem('theme', t);
-  document.getElementById('toggle-dark').style.display = t == 'light' ? 'inline-block' : 'none';
-  document.getElementById('toggle-light').style.display = t == 'dark' ? 'inline-block' : 'none';
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem('theme', t); } catch {}
   render();
 }
 document.getElementById('toggle-dark').addEventListener('click', () => setTheme('dark'));
@@ -1013,8 +1025,7 @@ const initial = { ...sel };
 const stateKeys = new Set([...Object.keys(initial), 's']);
 loadHash();
 buildSelectors();
-setTheme(window.localStorage.getItem('theme') ||
-  (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+render();
 </script>
 </body>
 </html>
