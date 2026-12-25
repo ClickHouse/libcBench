@@ -5,14 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <script>
-// Apply the theme before the first paint, without waiting for the benchmark data.
-{
-  let theme;
-  try { theme = localStorage.getItem('theme'); } catch {}
-  if (theme != 'light' && theme != 'dark')
-    theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  document.documentElement.dataset.theme = theme;
-}
+  // Apply the theme before the first paint, without waiting for the benchmark data.
+  const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+  let savedTheme;
+  try { savedTheme = localStorage.getItem('theme'); } catch {}
+  if (savedTheme != 'light' && savedTheme != 'dark') savedTheme = null;
+  document.documentElement.dataset.theme = savedTheme ?? (systemTheme.matches ? 'dark' : 'light');
 </script>
 <title>libcBench — C Memory and String Function Benchmarks</title>
 <meta name="description" content="Compare the speed and correctness of memcpy, memmove, memset, memcmp, bcmp, memchr and strlen across glibc, musl and other libraries on x86-64 and Arm64.">
@@ -171,9 +169,10 @@ th { padding-bottom: 0.5rem; }
 .note:hover .tooltip { visibility: visible; }
 .tooltip::after { content: " "; position: absolute; top: 100%; left: 50%; margin-left: -1rem; border-width: 0.5rem;
   border-style: solid; border-color: var(--tooltip-background-color) transparent transparent transparent; }
-.themes { float: right; font-size: 200%; cursor: pointer; }
-#toggle-dark, #toggle-light { display: inline-block; padding-right: 0.5rem; cursor: pointer; }
-[data-theme="dark"] #toggle-dark, [data-theme="light"] #toggle-light { display: none; }
+#theme { float: right; font: inherit; width: 2rem; height: 2rem; padding: 0; border: none;
+  background: none; color: inherit; cursor: pointer; user-select: none; }
+#theme:focus-visible { outline: 2px solid var(--link-color); outline-offset: 2px; }
+[data-theme="light"] #toggle-light, [data-theme="dark"] #toggle-dark { display: none; }
 #scale_hint, .hint { font-weight: normal; font-size: 80%; color: var(--muted); }
 .hidden-list { color: var(--muted); font-size: 85%; padding: 0.5rem 0 0 0; }
 :root { --chk-sep: #bbb; }
@@ -183,7 +182,6 @@ th { padding-bottom: 0.5rem; }
 .chk-legend span { display: inline-block; padding: 0.05rem 0.4rem; margin: 0 0.15rem; border-radius: 0.25rem; font-family: monospace; }
 @media (max-width: 40rem) {
   h1 { font-size: 1.5rem; }
-  .themes { font-size: 1.4rem; }
   .selectors-container, .selectors-container tbody, .selectors-container tr,
   .selectors-container th, .selectors-container td { display: block; }
   .selectors-container th { padding-bottom: 0.1rem; }
@@ -193,7 +191,7 @@ th { padding-bottom: 0.5rem; }
 </head>
 <body>
 <div class="header stick-left">
-  <span class="themes"><span id="toggle-dark">🌚</span><span id="toggle-light">🌞</span></span>
+  <button type="button" id="theme" title="Switch the color theme" aria-label="Switch the color theme"><span id="toggle-dark">🌘</span><span id="toggle-light">☀️</span></button>
   <h1>libcBench — memory functions across libcs, ISA levels and platforms</h1>
   Compare the speed and correctness of C memory and string functions.
   See how the rankings change with buffer size, alignment and thread count.
@@ -1007,13 +1005,20 @@ function renderChecks() {
   }
 }
 
-function setTheme(t) {
-  document.documentElement.dataset.theme = t;
-  try { localStorage.setItem('theme', t); } catch {}
-  render();
+if (!savedTheme) {
+  systemTheme.onchange = e => {
+    document.documentElement.dataset.theme = e.matches ? 'dark' : 'light';
+    render();
+  };
 }
-document.getElementById('toggle-dark').addEventListener('click', () => setTheme('dark'));
-document.getElementById('toggle-light').addEventListener('click', () => setTheme('light'));
+
+document.getElementById('theme').addEventListener('click', () => {
+  systemTheme.onchange = null;
+  const theme = document.documentElement.dataset.theme == 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = theme;
+  try { localStorage.setItem('theme', theme); } catch {}
+  render();
+});
 
 // checks also list libraries that have no bench rows
 for (const c of D.checks) {
