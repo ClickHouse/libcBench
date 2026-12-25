@@ -113,6 +113,10 @@ th { padding-bottom: 0.5rem; }
 #details, #checks { padding-bottom: 1rem; }
 #details th, #checks th { vertical-align: bottom; white-space: pre; }
 #details td, #checks td { white-space: pre; font-family: monospace; text-align: right; padding: 0.1rem 0.5rem; }
+/* Keep column widths stable as result cells enter and leave the viewport.
+   Reserve room for the widest formatted value (e.g. 1000.00 µs) and its padding. */
+#details .th-entry::after { content: ''; display: block; font-family: monospace; width: calc(10ch + 1rem); }
+#details td.spacer { padding: 0; }
 #details td.qname, #checks td.qname { text-align: left; font-family: 'Inter', sans-serif; }
 /* Cover the cell spacing and the left page margin as columns scroll underneath. */
 #details .stick-left {
@@ -245,11 +249,13 @@ function bucketOf(size) {
 // Merge the per-machine records into one index space:
 //   D.impls    one entry per (machine, implementation)
 //   D.queries  the test points of all machines, each one once
-//   D.results  [impl, query, ns, cycles, instructions, GB/s]
+//   byImpl[impl].get(query) points to the original measurement [local impl, local query, ns, cycles, instructions, GB/s]
 //   D.checks   [machine, impl name, function, test, REQ | INFO, status, detail, checks?, fails?]
-const D = { machines: [], impls: [], queries: [], results: [], checks: [] };
+let byImpl, queryMachines;
+const D = { machines: [], impls: [], queries: [], checks: [] };
 {
   const queryIdx = new Map();
+  const mappings = [];
   data.forEach((rec, m) => {
     D.machines.push({ id: rec.machine, arch: rec.arch, cpu: rec.cpu, label: `${rec.arch}, ${rec.cpu}` });
     const firstImpl = D.impls.length;
@@ -273,7 +279,7 @@ const D = { machines: [], impls: [], queries: [], results: [], checks: [] };
       }
       return queryIdx.get(key);
     });
-    for (const r of rec.results) D.results.push([firstImpl + r[0], queryOf[r[1]], r[2], r[3], r[4], r[5]]);
+    mappings.push({ firstImpl, queryOf });
     for (const c of rec.checks) D.checks.push([m, ...c]);
   });
 
@@ -288,7 +294,19 @@ const D = { machines: [], impls: [], queries: [], results: [], checks: [] };
   const newIdx = [];
   order.forEach((old, k) => { newIdx[old] = k; });
   D.queries = order.map(k => D.queries[k]);
-  for (const r of D.results) r[1] = newIdx[r[1]];
+
+  // Translate local ids once and index the records without copying every result.
+  byImpl = D.impls.map(() => new Map());
+  queryMachines = D.queries.map(() => new Set());
+  data.forEach((rec, m) => {
+    const { firstImpl, queryOf } = mappings[m];
+    const queries = queryOf.map(q => newIdx[q]);
+    for (const r of rec.results) {
+      const q = queries[r[1]];
+      byImpl[firstImpl + r[0]].set(q, r);
+      queryMachines[q].add(m);
+    }
+  });
 }
 
 const constant_add = { ns: 0.1, cyc: 0.5, ins: 0.5 };   // like ClickBench's +10 ms: damp noise at ~1 ns
@@ -367,10 +385,6 @@ const queryOk = q => sel.bench[q.bench] && sel.mode[q.mode] && sel.threads[Strin
   (q.mode == 'sweep' ? sel.bucket[q.bucket] && sel.align[q.align] : sel.kind[q.kind] && sel.window[q.window]);
 
 const VAL = { ns: 2, cyc: 3, ins: 4 };
-const byImpl = D.impls.map(() => new Map());
-for (const r of D.results) byImpl[r[0]].set(r[1], r);
-const queryMachines = D.queries.map(() => new Set());
-for (const [i, q] of D.results) queryMachines[q].add(D.impls[i].machine);
 
 function selector(g, v, label) {
   const a = document.createElement('a');
@@ -612,7 +626,28 @@ function render() {
   hidden.textContent = inc.length ? 'Not ranked (no result for some selected points — e.g. a machine with fewer cores has none for the higher thread counts): ' +
     inc.map(([k, h]) => `${D.impls[k].name} (${D.machines[D.impls[k].machine].cpu}) ${h}/${Q.length}`).join(', ') : '';
 
-  // ---- details
+  // Give the browser a chance to paint the summary first. Rapid filter changes
+  // replace the pending work, and scrolling flushes it before showing the tables.
+  if (!pendingTables) requestAnimationFrame(() => setTimeout(renderPendingTables, 0));
+  pendingTables = () => {
+    renderDetails(Q, sorted, base, m);
+    renderChecks();
+  };
+}
+
+let pendingTables = null;
+function renderPendingTables() {
+  if (!pendingTables) return;
+  const draw = pendingTables;
+  pendingTables = null;
+  draw();
+}
+
+// As in ClickBench, keep the headers and row labels for layout, but only create
+// result cells within one screen of the viewport in either direction.
+let details = null;
+let printing = false;
+function renderDetails(Q, sorted, base, m) {
   const head = document.getElementById('details_head'), body = document.getElementById('details_body');
   head.textContent = ''; body.textContent = '';
   const th0 = document.createElement('th'); th0.className = 'stick-left'; head.appendChild(th0);
@@ -622,33 +657,97 @@ function render() {
     th.className = 'th-entry'; th.dataset.impl = k;
     head.appendChild(th);
   }
-  const LIMIT = 1500;
-  for (const q of Q.slice(0, LIMIT)) {
+  const rows = [];
+  for (const q of Q) {
     const tr = document.createElement('tr');
     const tq = document.createElement('td');
     tq.className = 'qname stick-left';
     tq.textContent = D.queries[q].label;
     tr.appendChild(tq);
-    for (const k of sorted) {
-      const td = document.createElement('td');
-      const r = byImpl[k].get(q);
-      td.textContent = fmtValue(r[vi], m);
-      td.className = 'shadow';
-      const ratio = (r[vi] + c) / (base.get(q) + c);
-      td.title = `${D.impls[k].name}: ×${ratio.toFixed(2)}` + (r[5] ? `, ${r[5].toFixed(1)} GB/s` : '') +
-        (r[3] != null ? `, ${r[3].toFixed(1)} cycles` : '') + (r[4] != null ? `, ${r[4].toFixed(0)} instructions` : '');
-      colorize(td, base.get(q) == r[vi] ? 1 : ratio);
-      tr.appendChild(td);
-    }
     body.appendChild(tr);
+    rows.push({ tr, q, begin: 0, end: 0 });
   }
-  if (Q.length > LIMIT) {
-    const tr = document.createElement('tr'); const td = document.createElement('td');
-    td.textContent = `… ${Q.length - LIMIT} more points (narrow the selection)`; td.className = 'qname';
-    tr.appendChild(td); body.appendChild(tr);
-  }
-  renderChecks();
+  details = { rows, sorted, base, m, headers: [...head.children].slice(1) };
+  updateDetailsWindow();
 }
+
+function makeDetailsCell(q, col) {
+  const { sorted, base, m } = details;
+  const k = sorted[col], vi = VAL[m], c = constant_add[m];
+  const td = document.createElement('td');
+  const r = byImpl[k].get(q);
+  td.textContent = fmtValue(r[vi], m);
+  td.className = 'shadow';
+  const ratio = (r[vi] + c) / (base.get(q) + c);
+  td.title = `${D.impls[k].name}: ×${ratio.toFixed(2)}` + (r[5] ? `, ${r[5].toFixed(1)} GB/s` : '') +
+    (r[3] != null ? `, ${r[3].toFixed(1)} cycles` : '') + (r[4] != null ? `, ${r[4].toFixed(0)} instructions` : '');
+  colorize(td, base.get(q) == r[vi] ? 1 : ratio);
+  return td;
+}
+
+// Keep overlapping cells in place. A single empty cell spans the skipped columns.
+function fillDetailsRow(row, begin, end) {
+  const { tr, q } = row;
+  if (row.begin == begin && row.end == end) return;
+  if (row.begin) tr.children[1].remove();
+  for (let c = row.begin; c < Math.min(begin, row.end); ++c) tr.children[1].remove();
+  for (let c = row.end; c > Math.max(end, row.begin); --c) tr.lastElementChild.remove();
+  for (let c = Math.min(row.begin, end) - 1; c >= begin; --c) tr.insertBefore(makeDetailsCell(q, c), tr.children[1] || null);
+  for (let c = Math.max(begin, row.end); c < end; ++c) tr.appendChild(makeDetailsCell(q, c));
+  if (begin) {
+    const spacer = document.createElement('td');
+    spacer.className = 'spacer';
+    spacer.colSpan = begin;
+    tr.insertBefore(spacer, tr.children[1]);
+  }
+  row.begin = begin;
+  row.end = end;
+}
+
+function updateDetailsWindow(scrolling = false) {
+  if (!details) return;
+  const { headers, rows } = details;
+  if (printing) {
+    for (const row of rows) fillDetailsRow(row, 0, headers.length);
+    return;
+  }
+  const w = window.innerWidth, h = window.innerHeight;
+  // Keep the previous window until at least half of its margin has been used.
+  const { left, top } = document.getElementById('details').getBoundingClientRect();
+  if (scrolling && Math.abs(left - details.left) < w / 2 && Math.abs(top - details.top) < h / 2) return;
+  details.left = left;
+  details.top = top;
+
+  // Read all geometry before changing the DOM to avoid repeated layout.
+  let begin = 0;
+  while (begin < headers.length && headers[begin].getBoundingClientRect().right < -w) ++begin;
+  let end = begin;
+  while (end < headers.length && headers[end].getBoundingClientRect().left < 2 * w) ++end;
+  const visible = rows.map(({ tr }) => {
+    const rect = tr.getBoundingClientRect();
+    return rect.bottom > -h && rect.top < 2 * h;
+  });
+  rows.forEach((row, i) => {
+    if (visible[i] && begin < end) fillDetailsRow(row, begin, end);
+    else fillDetailsRow(row, 0, 0);
+  });
+}
+
+document.addEventListener('scroll', () => {
+  if (pendingTables) renderPendingTables();
+  else updateDetailsWindow(true);
+}, { capture: true, passive: true });
+window.addEventListener('beforeprint', () => {
+  printing = true;
+  if (pendingTables) renderPendingTables();
+  else updateDetailsWindow();
+});
+window.addEventListener('afterprint', () => {
+  printing = false;
+  updateDetailsWindow();
+});
+window.addEventListener('resize', () => updateDetailsWindow());
+document.fonts?.addEventListener('loadingdone', () => updateDetailsWindow());
 
 function hiliteColumn(k, on) {
   document.querySelectorAll(`#details th[data-impl="${k}"]`).forEach(e => e.classList.toggle('th-entry-hilite', on));
@@ -656,7 +755,12 @@ function hiliteColumn(k, on) {
 
 // ratios fed to colorize(): green, orange, red, dark red (white text)
 const SEV = { ok: 1, no: 4, crash: 8, fail: 40 };
+let checksKey;
 function renderChecks() {
+  // Correctness is independent of the selected function, metric and test points.
+  const selection = JSON.stringify([sel.arch, sel.machine, sel.family, document.documentElement.dataset.theme]);
+  if (checksKey == selection) return;
+  checksKey = selection;
   for (const [id, lv] of [['lg-ok', SEV.ok], ['lg-no', SEV.no], ['lg-crash', SEV.crash], ['lg-fail', SEV.fail]]) {
     const e = document.getElementById(id); if (e) { colorize(e, lv); e.style.fontWeight = lv == SEV.fail ? 'bold' : 'normal'; }
   }
@@ -685,7 +789,13 @@ function renderChecks() {
     head.appendChild(th);
   });
 
-  const keys = [...new Set(rows.map(c => c[0] + '|' + c[1]))];
+  const byLibrary = new Map();
+  for (const c of rows) {
+    const id = c[0] + '|' + c[1];
+    if (!byLibrary.has(id)) byLibrary.set(id, []);
+    byLibrary.get(id).push(c);
+  }
+  const keys = [...byLibrary.keys()];
   const order = FAMILY_ORDER;
   keys.sort((a, b) => {
     const [ma, ia] = a.split('|'), [mb, ib] = b.split('|');
@@ -693,7 +803,7 @@ function renderChecks() {
   });
   for (const key of keys) {
     const [mi, impl] = key.split('|');
-    const mine = rows.filter(c => String(c[0]) == mi && c[1] == impl);
+    const mine = byLibrary.get(key);
     const tr = document.createElement('tr');
     const tn = document.createElement('td'); tn.className = 'qname';
     tn.textContent = `${impl} (${D.machines[mi].label})`;
