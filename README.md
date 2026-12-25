@@ -31,6 +31,10 @@ under test before the Folly, uClibc-ng and Zig runs. For Folly we ran
 `-i aor-simd,folly` to check the two implementations on the same buffers.
 We kept the original AOR results.
 
+## See also
+
+[FOSDEM 2026 presentation](https://presentations.clickhouse.com/2026-fosdem-memcpy/) | [Video](https://www.youtube.com/watch?v=rPX-3UrFiF4)
+
 ## What is compared
 
 | Name | What it is | x86_64 | aarch64 |
